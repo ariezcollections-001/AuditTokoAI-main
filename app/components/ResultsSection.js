@@ -265,8 +265,9 @@ const totalHpp = summary?.totalHpp || 0
     if (!summary) return null
 
     // Total biaya packing dari penjumlahan per produk di tabel HPP
+    // Rumus: packingPerPcs × qtyTerjual (per unit) untuk setiap produk terjual sukses
     const totalPackingFromTable = products.reduce((acc, p) => {
-      const mode = packingMode[p.id] || 'perOrder'
+      const mode = packingMode[p.id] || 'perUnit'
       const packingCostVal = packingCostPerProduct[p.id] || 0
       const units = Math.max(p.unitsSold || 0, 1)
       const uniqueOrderCount = p.uniqueOrderCount || p.orders || 0
@@ -305,7 +306,7 @@ const totalHpp = summary?.totalHpp || 0
       const hppValue = Number(p.hpp) || 0
 
       // Biaya packing per produk berdasarkan mode (sama dengan ProfitLeakTable)
-      const mode = packingMode[p.id] || 'perOrder'
+      const mode = packingMode[p.id] || 'perUnit'
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
       const uniqueOrderCount = Number(p.uniqueOrderCount) || orders || 0
       const totalPackingProduk = mode === 'perUnit'
@@ -319,7 +320,8 @@ const totalHpp = summary?.totalHpp || 0
 
       // Harga Jual Minimal Baru = (HPP per unit + biaya packing per unit) /
       //                           (1 - feeRatio - targetProfitRatio), dibulatkan ke atas ke .900
-      const packingPerUnit = units > 0 ? totalPackingProduk / units : 0
+      // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
+      const packingPerUnit = mode === 'perUnit' ? packingCostVal : (units > 0 ? totalPackingProduk / units : 0)
       const effectiveHpp = hppValue
       const recommendedPrice = calculateRecommendedPrice(
         effectiveHpp + packingPerUnit,
@@ -619,6 +621,17 @@ const totalHpp = summary?.totalHpp || 0
               <p className="text-[10px] text-emerald-100">Biaya Iklan Periode Ini</p>
             </div>
             <div>
+              <p className="text-emerald-200 text-xs">= Total Modal Internal</p>
+              <p className="text-sm font-bold text-red-200">
+                {formatRupiah(
+                  (summary?.totalHpp || 0) +
+                    (computed?.totalBiayaPacking ?? 0) +
+                    adCostPeriod
+                )}
+              </p>
+              <p className="text-[10px] text-emerald-100">HPP + Biaya Packing + Biaya Iklan</p>
+            </div>
+            <div>
               <p className="text-emerald-200 text-xs">− Biaya Hangus Akibat Retur</p>
               <p className="text-sm font-bold text-red-200">{formatRupiah(summary?.totalRefundCosts ?? 0)}</p>
               <p className="text-[10px] text-emerald-100">Admin + Ongkir pesanan retur</p>
@@ -631,7 +644,7 @@ const totalHpp = summary?.totalHpp || 0
             <div>
               <p className="text-emerald-200 text-xs">= Laba Bersih Sesungguhnya</p>
               <p className="text-sm font-bold">{formatRupiah(computed?.labaBersih ?? 0)}</p>
-              <p className="text-[10px] text-emerald-100">Dana Cair − HPP − Packing − Iklan − Retur</p>
+              <p className="text-[10px] text-emerald-100">Dana Cair − Total Modal Internal – Retur</p>
             </div>
           </div>
           {(summary?.globalDeductions ?? 0) !== 0 && (

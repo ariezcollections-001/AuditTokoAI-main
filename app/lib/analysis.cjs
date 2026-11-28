@@ -1776,14 +1776,15 @@ initShopeeDeductionColumns()
     p.uniqueOrderCount = p.uniqueOrders instanceof Set ? p.uniqueOrders.size : (p.uniqueOrders || 0)
     // Jika file tidak memiliki kolom No. Pesanan, kunci mode packing ke Per Pcs
     // (tidak bisa mengakresi resi tanpa nomor pesanan)
-    const effectivePackingMode = hasOrderIdColumn ? (packingMode[p.id] || 'perOrder') : 'perUnit'
+    const effectivePackingMode = hasOrderIdColumn ? (packingMode[p.id] || 'perUnit') : 'perUnit'
     p.packingMode = effectivePackingMode
     // Biaya packing per unit berdasarkan packing mode produk (per-produk dari input pengguna)
     const packingCostVal = packingCostPerProduct[p.id] || packingCost || 0
     const totalPacking = effectivePackingMode === 'perUnit'
       ? packingCostVal * p.unitsSoldSuccess
       : packingCostVal * p.uniqueOrderCount
-    const packingCostPerUnit = p.unitsSoldSuccess > 0 ? totalPacking / p.unitsSoldSuccess : 0
+    // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
+    const packingCostPerUnit = effectivePackingMode === 'perUnit' ? packingCostVal : (p.unitsSoldSuccess > 0 ? totalPacking / p.unitsSoldSuccess : 0)
     p.packingCostPerUnit = packingCostPerUnit
     p.totalPackingProduk = totalPacking
     const effectiveHppWithPacking = effectiveHpp + packingCostPerUnit
@@ -2041,7 +2042,8 @@ function generateMassUpdateExcel(
     const totalPackingProduk = mode === 'perUnit'
       ? packingCostVal * units
       : packingCostVal * uniqueOrderCount
-    const packingPerUnit = units > 0 ? totalPackingProduk / units : 0
+    // Tampilkan nilai packingPerPcs yang diinput user (bukan total/units)
+    const packingPerUnit = packingCostVal || 0
 
     const grossRevenue = p.grossRevenue || p.totalGross || 0
     const oldPrice =

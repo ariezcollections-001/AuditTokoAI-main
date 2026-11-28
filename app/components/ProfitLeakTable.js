@@ -25,12 +25,13 @@ export default function ProfitLeakTable({
       const hppValue = Number(p.hpp) || 0
 
       // Biaya packing per produk berdasarkan mode (Per Resi atau Per Pcs)
-      const mode = packingMode[p.id] || 'perOrder'
+      const mode = packingMode[p.id] || 'perUnit'
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
       const totalPackingProduk = mode === 'perUnit'
         ? packingCostVal * units
         : packingCostVal * uniqueOrderCount
-      const packingPerUnit = units > 0 ? totalPackingProduk / units : 0
+      // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
+      const packingPerUnit = mode === 'perUnit' ? packingCostVal : (units > 0 ? totalPackingProduk / units : 0)
 
       // --- Harga jual lama (oldPrice) dari data laporan ---
       const grossRevenue = p.grossRevenue || p.totalGross || 0
@@ -191,6 +192,14 @@ export default function ProfitLeakTable({
             {formatRupiah(Math.round(row.totalModalUnit))}
             <br />
             <span className="text-[10px] text-gray-400">HPP + Packing</span>
+            {units > 0 && (
+              <>
+                <br />
+                <span className="text-[10px] text-gray-500">
+                  Total {units} pcs: {formatRupiah(Math.round(row.totalModalUnit * units))}
+                </span>
+              </>
+            )}
           </td>
           {/* Kolom 5: Laba/Rugi Lama — STATIS, tidak berubah saat target profit diklik */}
           <td className={`px-4 py-3 text-right font-semibold ${!unlocked ? 'blur-sm select-none' : ''}`}>
