@@ -1158,7 +1158,7 @@ function classifyOrderStatus(statusStr) {
   return 'valid'
 }
 
-function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', targetProfit = DEFAULT_TARGET_PROFIT, packingCost = 0, adCost = 0) {
+function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', targetProfit = DEFAULT_TARGET_PROFIT, packingCost = 0, packingCostPerProduct = {}, packingMode = {}, adCost = 0) {
   const products = {}
   const claims = []
   const returnedOrders = []
@@ -1776,12 +1776,13 @@ initShopeeDeductionColumns()
     p.uniqueOrderCount = p.uniqueOrders instanceof Set ? p.uniqueOrders.size : (p.uniqueOrders || 0)
     // Jika file tidak memiliki kolom No. Pesanan, kunci mode packing ke Per Pcs
     // (tidak bisa mengakresi resi tanpa nomor pesanan)
-    const effectivePackingMode = hasOrderIdColumn ? (p.packingMode || 'perOrder') : 'perUnit'
+    const effectivePackingMode = hasOrderIdColumn ? (packingMode[p.id] || 'perOrder') : 'perUnit'
     p.packingMode = effectivePackingMode
-    // Biaya packing per unit berdasarkan packing mode produk
+    // Biaya packing per unit berdasarkan packing mode produk (per-produk dari input pengguna)
+    const packingCostVal = packingCostPerProduct[p.id] || packingCost || 0
     const totalPacking = effectivePackingMode === 'perUnit'
-      ? packingCost * p.unitsSoldSuccess
-      : packingCost * p.uniqueOrderCount
+      ? packingCostVal * p.unitsSoldSuccess
+      : packingCostVal * p.uniqueOrderCount
     const packingCostPerUnit = p.unitsSoldSuccess > 0 ? totalPacking / p.unitsSoldSuccess : 0
     p.packingCostPerUnit = packingCostPerUnit
     p.totalPackingProduk = totalPacking

@@ -12,6 +12,7 @@ function HppInputTable({
   onPackingCostChange,
   packingMode = {},
   setPackingMode,
+  onPackingModeChange,
   adCostPeriod = 0,
   onAdCostChange,
   totalAllUnits = 0,
@@ -253,16 +254,21 @@ function HppInputTable({
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Harga Jual &amp; Dana Cair / pcs</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Modal HPP / PCS</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Biaya Packing / Pcs</th>
+                  <th className="px-4 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Mode Packing</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Laba/Rugi &amp; Status<br/><span className="text-[10px] text-slate-400">(Setelah potong modal &amp; packing)</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
             {products.map((p) => {
       const units = Math.max(p.unitsSold || 0, 1)
+      const uniqueOrderCount = Number(p.uniqueOrderCount) || p.orders || 0
       const avgPrice = p.unitsSold > 0 ? p.grossRevenue / p.unitsSold : 0
       const hppValue = Number(p.hpp) || 0
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-      const totalPackingProduk = packingCostVal * units
+      const mode = packingMode[p.id] || 'perOrder'
+      const totalPackingProduk = mode === 'perUnit'
+        ? packingCostVal * units
+        : packingCostVal * uniqueOrderCount
 
       // Rincian Harga Jual & Dana Cair per pcs (enhancement 1)
       const oldPrice = p.productPrice > 0 ? p.productPrice : avgPrice
@@ -328,6 +334,23 @@ function HppInputTable({
                       step="100"
                       placeholder="0"
                     />
+                  </td>
+                  {/* Kolom 5b: Mode Packing */}
+                  <td className="px-4 py-4 text-right">
+                    <div className="flex items-center gap-1 justify-end">
+                      <button
+                        onClick={() => onPackingModeChange(p.id, 'perOrder')}
+                        className={`px-2 py-1 text-xs rounded border ${packingMode[p.id] === 'perOrder' ? 'bg-blue-100 text-blue-700 border-blue-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
+                      >
+                        Per Order
+                      </button>
+                      <button
+                        onClick={() => onPackingModeChange(p.id, 'perUnit')}
+                        className={`px-2 py-1 text-xs rounded border ${packingMode[p.id] === 'perUnit' ? 'bg-blue-100 text-blue-700 border-blue-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
+                      >
+                        Per Pcs
+                      </button>
+                    </div>
                   </td>                  {/* Kolom 7: Laba/Rugi & Status — tersembunyi sebelum pembayaran QRIS */}
                   <td className="px-6 py-4 text-right font-semibold">
                     <div className="text-right">

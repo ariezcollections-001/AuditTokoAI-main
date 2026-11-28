@@ -54,6 +54,10 @@ export default function ResultsSection({
   fileName = '',
   marketplace = '',
   onRecordEvent,
+  packingCostPerProduct = {},
+  setPackingCostPerProduct,
+  packingMode = {},
+  setPackingMode,
 }) {
   const [paymentSuccess, setPaymentSuccess] = useState(false)
   const [paymentLoading, setPaymentLoading] = useState(false)
@@ -63,8 +67,6 @@ export default function ResultsSection({
   const [voucherCode, setVoucherCode] = useState('')
   const [voucherMessage, setVoucherMessage] = useState('')
   const [voucherMessageType, setVoucherMessageType] = useState(null)
-  const [packingMode, setPackingMode] = useState({})
-  const [packingCostPerProduct, setPackingCostPerProduct] = useState({})
   const [adCostPeriod, setAdCostPeriod] = useState(adCost)
   const [isPriceTableZoomed, setIsPriceTableZoomed] = useState(false)
   const netProfitSectionRef = useRef(null)
@@ -497,6 +499,7 @@ const totalHpp = summary?.totalHpp || 0
           onAdCostChange={onAdCostChange}
           packingMode={packingMode}
           setPackingMode={setPackingMode}
+          onPackingModeChange={handlePackingModeChange}
           totalAllUnits={summary?.totalAllUnits || 0}
           totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
           totalUnitsReturned={summary?.totalUnitsReturned || 0}

@@ -111,6 +111,8 @@ export default function Home() {
   const [hppInputs, setHppInputs] = useState({})
   const [targetProfit, setTargetProfit] = useState(0.15)
   const [packingCost, setPackingCost] = useState(2000)
+  const [packingCostPerProduct, setPackingCostPerProduct] = useState({})
+  const [packingMode, setPackingMode] = useState({})
   const [adCost, setAdCost] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
   const [paid, setPaid] = useState(false)
@@ -330,6 +332,8 @@ export default function Home() {
           expiresAt: existing.expiresAt || Date.now() + SESSION_TTL_MS,
           hppInputs,
           packingCost,
+          packingCostPerProduct,
+          packingMode,
           adCost,
           targetProfit,
           unlocked,
@@ -340,7 +344,7 @@ export default function Home() {
         await idbSave(SESSION_PROGRESS_KEY, progress)
       } catch {}
     })()
-  }, [hppInputs, packingCost, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
+  }, [hppInputs, packingCost, packingCostPerProduct, packingMode, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
 
   // Simpan packingCost ke history aktif saat berubah (dengan preservasi createdAt/expiresAt)
   useEffect(() => {
@@ -672,6 +676,8 @@ export default function Home() {
     setHppInputs(item.hppMap || {})
     setTargetProfit(item.targetProfit ?? 0.15)
     setPackingCost(item.packingCost != null ? item.packingCost : item.packingMap ?? 2000)
+    setPackingCostPerProduct(item.packingCostPerProduct || {})
+    setPackingMode(item.packingMode || {})
     setAdCost(item.adCost != null ? item.adCost : item.adsCost ?? 0)
     const isUnlocked = item.isUnlocked === true || item.isPaid === true || item.unlocked === true
     setUnlocked(isUnlocked)
@@ -738,6 +744,8 @@ export default function Home() {
           setAnalysisResult(item.analysisResult)
           setHppInputs(item.hppMap || {})
           setPackingCost(item.packingCost != null ? item.packingCost : item.packingMap ?? 2000)
+          setPackingCostPerProduct(item.packingCostPerProduct || {})
+          setPackingMode(item.packingMode || {})
           setAdCost(item.adCost != null ? item.adCost : item.adsCost ?? 0)
           setTargetProfit(item.targetProfit ?? 0.15)
           const isUnlocked = item.isUnlocked === true || item.isPaid === true || item.unlocked === true
@@ -825,6 +833,8 @@ export default function Home() {
       hppMap: hppInputs,
       packingMap: packingCost,
       packingCost,
+      packingCostPerProduct,
+      packingMode,
       adsCost: adCost,
       adCost,
       targetProfit,
@@ -1070,10 +1080,12 @@ export default function Home() {
       marketplace,
       targetProfit,
       packingCost,
+      packingCostPerProduct,
+      packingMode,
       adCost
     )
     setAnalysisResult(normalizeAnalysisResult(result))
-  }, [hppInputs, targetProfit, packingCost, marketplace, fileData])
+  }, [hppInputs, targetProfit, packingCost, packingCostPerProduct, packingMode, marketplace, fileData])
 
   // Sembunyikan popup loading setelah view berubah ke 'results'
   // Agar popup tetap terlihat minimal 2.5 detik selama transisi
@@ -1285,6 +1297,10 @@ export default function Home() {
               setTargetProfit={setTargetProfit}
               packingCost={packingCost}
               setPackingCost={setPackingCost}
+              packingCostPerProduct={packingCostPerProduct}
+              setPackingCostPerProduct={setPackingCostPerProduct}
+              packingMode={packingMode}
+              setPackingMode={setPackingMode}
               onBackToHome={handleBackToHome}
               isAlreadyPaid={isAlreadyPaid}
               isPaid={paid}
