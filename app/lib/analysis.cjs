@@ -2237,19 +2237,23 @@ function generateMassUpdateExcel(
 
   // Proyeksi baru berdasarkan rekomendasi harga .900 (Sheet 1)
   // Estimasi Total Laba Bersih Baru = Laba Bersih Toko Sesungguhnya + total kenaikan profit
-  // dari produk yang HPP-nya sudah diisi dan harga jual barunya berubah.
-  // Jika semua produk Belum Diisi HPP atau total kenaikan profit = 0,
-  // Estimasi = Laba Bersih Toko Sesungguhnya dan Potensi Kenaikan = 0.
+  // hanya dari produk yang Harga Jual Baru > Harga Jual Lama (naik harga).
+  // Jika Harga Jual Baru <= Harga Jual Lama, pertahankan Laba/Rugi Lama (tidak diturunkan).
+  // Jika Belum Diisi HPP, gunakan Laba/Rugi Lama.
   let totalProfitIncrease = 0
   let hasAnyHppUpdated = false
   for (const r of rows) {
     const units = r.unitsSold || 0
-    if (r.hasHpp && r.newPrice && r.newPrice > 0) {
+    if (r.hasHpp && r.newPrice && r.newPrice > 0 && r.newPrice > r.oldPrice) {
+      // Harga jual baru lebih tinggi dari lama - gunakan estimasi baru, hitung kenaikan profit
+      hasAnyHppUpdated = true
       const oldProfitUnit = r.oldProfit || 0
       const newProfitUnit = r.estProfit || 0
-      totalProfitIncrease += (newProfitUnit - oldProfitUnit) * units
-      hasAnyHppUpdated = true
+      const increase = Math.max(0, newProfitUnit - oldProfitUnit) * units
+      totalProfitIncrease += increase
     }
+    // Jika newPrice <= oldPrice: pertahankan Laba/Rugi Lama (tidak diturunkan)
+    // Jika Belum Diisi HPP: gunakan Laba/Rugi Lama
   }
 
   let estimasiTotalLabaBaru
