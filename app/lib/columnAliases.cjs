@@ -89,13 +89,17 @@ _add('orderId', [
   'id tagihan', 'nomor tagihan', 'total harga', 'harga total', 'grand total', 'total bayar'
 ])
 
-// --- status (Status Pesanan / Jenis Transaksi) ---
+// --- status (Status Pesanan / Order Status) ---
 _add('status', [
   'status pesanan', 'status order', 'status transaksi', 'status settlement',
   'status penyelesaian', 'status pengiriman', 'status pembayaran', 'order status',
-  'transaction status', 'settlement status', 'delivery status', 'type',
-  'transaction type', 'order type', 'jenis transaksi', 'jenis pesanan', 'tipe transaksi',
+  'transaction status', 'settlement status', 'delivery status',
   'keterangan pesanan', 'keterangan transaksi', 'kondisi pesanan', 'state', 'order state'
+])
+
+// --- transactionType (Tipe Transaksi / Type) ---
+_add('transactionType', [
+  'type', 'transaction type', 'order type', 'jenis transaksi', 'jenis pesanan', 'tipe transaksi'
 ])
 
 // --- sku (SKU / Kode Barang / Variasi) ---
@@ -339,6 +343,11 @@ const ROOT_RULES = {
     kind: 'any',
     words: ['dana cair', 'dana bersih', 'dana dilepas', 'penghasilan', 'pencairan',
       'settlement', 'payout', 'remittance', 'net sales', 'diterima penjual'],
+    score: 90
+  },
+  transactionType: {
+    kind: 'any',
+    words: ['type', 'transaction type', 'order type', 'jenis transaksi', 'jenis pesanan', 'tipe transaksi'],
     score: 90
   }
 }

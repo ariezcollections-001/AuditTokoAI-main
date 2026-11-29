@@ -751,6 +751,40 @@ function smartMapHeaders(rawHeaders, marketplace = 'auto') {
     }
   }
 
+  // ============================================================================
+  // KUNCI PEMETAAN status untuk TikTok Shop (Universal)
+  // Pastikan 'status' selalu memetakan ke 'Order status' / 'Status Pesanan',
+  // bukan ke 'Type'. Jika keduanya ada di header, 'status' = Order status,
+  // dan 'Type' dipetakan terpisah sebagai 'transactionType' untuk deteksi
+  // baris non-produk (Logistics adjustment).
+  // ============================================================================
+  const _hasOrderStatusCol = headers.some(h => {
+    const nh = normalizeHeader(h)
+    return nh === 'order status' || nh === 'status pesanan' || nh === 'status order'
+  })
+  const _hasTypeCol = headers.some(h => {
+    const nh = normalizeHeader(h)
+    return nh === 'type' || nh === 'transaction type' || nh === 'order type'
+  })
+  if (_hasOrderStatusCol && _hasTypeCol) {
+    const _orderStatusCol = headers.find(h => {
+      const nh = normalizeHeader(h)
+      return nh === 'order status' || nh === 'status pesanan' || nh === 'status order'
+    })
+    const _typeCol = headers.find(h => {
+      const nh = normalizeHeader(h)
+      return nh === 'type' || nh === 'transaction type' || nh === 'order type'
+    })
+    // Jika status saat ini menunjuk ke Type, ganti ke Order status
+    if (mapping.status && _typeCol && String(mapping.status).trim().toLowerCase() === String(_typeCol).trim().toLowerCase()) {
+      mapping.status = _orderStatusCol
+    }
+    // Map Type sebagai transactionType untuk deteksi baris non-produk
+    if (_typeCol && !mapping.transactionType) {
+      mapping.transactionType = _typeCol
+    }
+  }
+
   // Kumpulkan nama kolom yang sudah di-alias untuk deduplikasi
   const mappedColumnNames = new Set()
   for (const [key, colName] of Object.entries(mapping)) {
@@ -1495,6 +1529,14 @@ initShopeeDeductionColumns()
   for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
     const row = rows[rowIdx]
 
+    // Hentikan loop pembacaan baris saat menemukan baris Total / Grand Total /
+    // Settlement Report Summary (blok ringkasan di bawah tabel utama)
+    const _rowVals = Object.values(row)
+    const _firstNonEmpty = _rowVals.find(v => String(v || '').trim() !== '')
+    const _firstCellStr = String(_firstNonEmpty || '').trim().toUpperCase()
+    const _isSummaryRow = /^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(_firstCellStr)
+    if (_isSummaryRow) break
+
     // ============================================================================
     // Deteksi baris Logistics adjustment (TikTok Shop) — jangan masukkan ke tabel produk
     // Type berisi "adjustment" atau "logistics", Order status = "Completed",
@@ -1547,7 +1589,7 @@ initShopeeDeductionColumns()
     // di atas memastikan kolom 'Jumlah' dari Excel selalu terbaca.
     const qty = get(row, 'quantity', ['Quantity', 'qty', 'jumlah', 'jumlah produk', 'qty terjual', 'jumlah pcs']) || 1
     const estShipping = get(row, 'shippingEstimate', ['Estimasi Ongkir', 'estimated shipping'])
-    const buyerShipping = get(row, 'buyerShipping', ['Ongkir Dibayar Pembeli', 'buyer shipping'])
+    const buyerShipping = get(row, 'buyerShipping', ['Ongkir Dibayar Pembeli', 'buyer shipping', 'customer shipping fee'])
     const resi = getStr(row, 'resi', ['Resi', 'no resi', 'tracking number'])
 
     // --- Biaya Shopee Terbaru ---
@@ -1558,11 +1600,11 @@ initShopeeDeductionColumns()
     const premium = get(row, 'premium', ['Premi', 'biaya premi'])
     const tax = get(row, 'tax', ['Pajak', 'PPh 22', 'pajak'])
     const additionalServiceFee = get(row, 'additionalServiceFee', ['Biaya Layanan Tambahan', 'additional service fee'])
-    const shippingDeduction = get(row, 'shippingDeduction', ['Potongan Ongkos Kirim dari Shopee', 'shipping deduction'])
+    const shippingDeduction = get(row, 'shippingDeduction', ['Potongan Ongkos Kirim dari Shopee', 'shipping deduction', 'platform shipping fee discount', 'seller shipping fee discount'])
     const shippingPaidToCourier = get(row, 'shippingPaidToCourier', ['Ongkos Kirim yang Dibayarkan ke Jasa Kirim', 'shipping paid to courier'])
     const shippingRevenue = get(row, 'shippingRevenue', ['Pendapatan Ongkir', 'ongkir pendapatan', 'shipping revenue', 'pendapatan ongkos kirim'])
     const shippingBorneBySeller = get(row, 'shippingBorneBySeller', ['Ongkir Ditanggung Penjual', 'ongkir ditanggung penjual', 'shipping borne by seller', 'ongkir tanggung penjual'])
-    const shippingActualCourier = get(row, 'shippingActualCourier', ['Ongkir Aktual Ekspedisi', 'ongkir aktual ekspedisi', 'actual shipping courier', 'ongkir aktual'])
+    const shippingActualCourier = get(row, 'shippingActualCourier', ['Ongkir Aktual Ekspedisi', 'ongkir aktual ekspedisi', 'actual shipping courier', 'actual shipping fee', 'ongkir aktual'])
     const gratisOngkirShopee = get(row, 'gratisOngkirShopee', ['Gratis Ongkir dari Shopee', 'gratis ongkir dari shopee', 'subsidi ongkir shopee', 'ongkir gratis shopee'])
     const shippingFeeDiscrepancy = get(row, 'shippingFeeDiscrepancy', ['Shipping Fee Discrepancy', 'selisih ongkir pembelian', 'perbedaan ongkir pembelian', 'shipping fee diff'])
     const shippingDifference = get(row, 'shippingDifference', ['Selisih Ongkir', 'selisih Ongkir', 'shipping difference', 'selisih biaya kirim', 'selisih ongkos kirim', 'shipping diff', 'selisih ongkir shopee', 'perbedaan ongkir'])
@@ -1829,17 +1871,11 @@ initShopeeDeductionColumns()
       // Blokir kolom ringkasan "Total fees" agar tidak ikut ke deductionBreakdown
       // (rinciannya sudah dipecah ke komponen fee individual di atas)
       if (/total\s*fees/i.test(actualCol)) return
-      // Hindari double-counting sellerDiscount jika Total revenue /
-      // Subtotal after seller discounts sudah merupakan harga setelah diskon penjual.
-      // Jika kolom harga produk (productPrice) berasal dari total revenue /
-      // subtotal after seller discounts, diskon penjual sudah tercermin di dalamnya.
-      if (dc.key === 'sellerDiscount') {
-        const priceSrc = get(row, 'productPrice', ['Total Harga Produk', 'subtotal produk', 'product price'])
-        const priceSrcNorm = String(priceSrc || '').toLowerCase()
-        if (/total revenue|subtotal after seller discounts|subtotal before seller discounts/.test(priceSrcNorm)) {
-          return
-        }
-      }
+      // 'Seller discounts' adalah diskon harga coret sebelum subtotal.
+      // Total revenue / Subtotal after seller discounts sudah merupakan harga
+      // setelah diskon penjual, jadi Seller discounts TIDAK PERNAH masuk ke
+      // deductionBreakdown (hindari double counting).
+      if (dc.key === 'sellerDiscount') return
       // Platform shipping fee discount adalah SUBSIDI ongkir dari platform
       // (TikTok), bukan potongan penjual. Jangan masukkan ke deductionBreakdown.
       if (dc.key === 'shippingDeduction') {

@@ -26,6 +26,7 @@ const ACTIVE_ID_KEY = 'audittoko_active_id' // ID laporan aktif yang tahan refre
 const VIEW_KEY = 'audit_view'
 const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000 // 24 jam penuh
+const ENGINE_VERSION = 'v2026.11.29-tiktok-v2' // Bump untuk invalidate cache riwayat lama (perbaikan aturan TikTok Shop)
 
 const IS_CLIENT = typeof window !== 'undefined'
 
