@@ -170,7 +170,9 @@ _add('settlementAmount', [
 _add('shippingBuyer', [
   'ongkir dibayar pembeli', 'ongkir pembeli', 'biaya kirim dibayar pembeli',
   'ongkos kirim pembeli', 'customer shipping fee', 'buyer shipping fee',
-  'shipping fee paid by buyer', 'shipping paid by customer', 'pendapatan ongkir'
+  'shipping fee paid by buyer', 'shipping paid by customer', 'pendapatan ongkir',
+  // Alias TikTok Shop (Customer Shipping Fee)
+  'customer shipping fee'
 ])
 
 // --- shippingActual (Ongkir aktual / ditanggung penjual) ---
@@ -179,7 +181,68 @@ _add('shippingActual', [
   'ongkir sesungguhnya', 'biaya kirim aktual', 'ongkos kirim dibebankan ke penjual',
   'ongkir ditanggung penjual', 'actual shipping fee', 'seller shipping fee',
   'shipping fee paid by seller', 'courier shipping fee', 'est shipping fee',
-  'ongkir yang diteruskan oleh shopee ke jasa kirim', 'ongkir diteruskan'
+  'ongkir yang diteruskan oleh shopee ke jasa kirim', 'ongkir diteruskan',
+  // Alias TikTok Shop (Actual Shipping Fee)
+  'actual shipping fee'
+])
+
+// --- shippingDeduction (Potongan Ongkir / Subsidi Ongkir Platform) ---
+_add('shippingDeduction', [
+  'potongan ongkos kirim dari shopee', 'shipping deduction', 'potongan ongkir shopee',
+  'deduksi ongkir', 'ongkir ditanggung shopee', 'potongan ongkir',
+  // Alias bahasa Inggris TikTok Shop (Potongan Ongkir)
+  'shipping fee deduction',
+  // Alias TikTok Shop (Platform / Seller Shipping Fee Discount)
+  'platform shipping fee discount', 'seller shipping fee discount'
+])
+
+// --- returnShippingFee (Biaya Retur / Pengiriman Retur) ---
+_add('returnShippingFee', [
+  'return shipping fee', 'biaya retur', 'ongkir retur', 'biaya pengiriman retur',
+  'ongkos kirim retur', 'shipping return fee', 'return shipment fee'
+])
+
+// --- refundAmount (Nominal Refund / Pengembalian) ---
+_add('refundAmount', [
+  'refund subtotal after seller discounts', 'refund subtotal before seller discounts',
+  'refund amount', 'jumlah refund', 'nominal refund', 'pengembalian dana',
+  'total refund', 'biaya pengembalian'
+])
+
+// === TikTok Shop fee columns (komponen potongan biaya deductionBreakdown) ===
+_add('tiktokCommissionFee', [
+  'tiktok shop commission fee', 'commission fee tiktok shop', 'platform commission tiktok',
+  'biaya komisi tiktok shop', 'komisi tiktok shop', 'tiktok commission fee'
+])
+_add('tiktokPaymentFee', [
+  'payment fee', 'biaya pembayaran tiktok', 'payment fee tiktok', 'biaya pembayaran'
+])
+_add('tiktokAffiliateCommission', [
+  'affiliate commission', 'komisi afiliasi tiktok', 'affiliate commission tiktok'
+])
+_add('tiktokAffiliatePartnerCommission', [
+  'affiliate partner commission', 'komisi mitra afiliasi tiktok', 'affiliate partner commission tiktok'
+])
+_add('tiktokDynamicCommission', [
+  'dynamic commission', 'komisi dinamis tiktok', 'dynamic commission tiktok'
+])
+_add('tiktokSFPServiceFee', [
+  'sfp service fee', 'biaya layanan sfp tiktok', 'sfp service fee tiktok'
+])
+_add('tiktokCashbackServiceFee', [
+  'cashback service fee', 'biaya layanan cashback tiktok', 'cashback service fee tiktok'
+])
+_add('tiktokLiveSpecialsServiceFee', [
+  'live specials service fee', 'biaya layanan live specials tiktok', 'live specials service fee tiktok'
+])
+_add('tiktokVoucherXtraServiceFee', [
+  'voucher xtra service fee', 'biaya layanan voucher xtra tiktok', 'voucher xtra service fee tiktok'
+])
+_add('tiktokEAMSProgramServiceFee', [
+  'eams program service fee', 'biaya layanan program eams tiktok', 'eams program service fee tiktok'
+])
+_add('tiktokFBTfulfillmentFee', [
+  'fbt fulfillment fee', 'biaya pemenuhan fbt tiktok', 'fbt fulfillment fee tiktok'
 ])
 
 // ---------- 4. Kata kunci potongan/beban (deductionBreakdown) ----------
@@ -331,6 +394,27 @@ function isMetadataHeader(header) {
   return false
 }
 
+// ---------- 8. Kata kunci untuk fallback deteksi kolom potongan baru ----------
+const FALLBACK_COST_PROMO_KEYWORDS = [
+  'fee', 'biaya', 'commission', 'komisi', 'service', 'layanan', 'voucher',
+  'discount', 'diskon', 'promo', 'program', 'charge', 'tax', 'pajak', 'ads', 'iklan'
+]
+
+const FALLBACK_SUMMARY_TOTAL_KEYWORDS = [
+  'total fees', 'total settlement', 'total revenue', 'subtotal', 'grand total',
+  'total dana', 'total penghasilan', 'total order', 'total qty', 'total jumlah',
+  'total nett', 'total net', 'jumlah total', 'total akhir'
+]
+
+/**
+ * Cek apakah header adalah kolom ringkasan/total yang harus dikecualikan dari fallback deteksi.
+ */
+function isFallbackSummaryOrTotalHeader(header) {
+  if (!header) return false
+  const h = String(header).toLowerCase().trim()
+  return FALLBACK_SUMMARY_TOTAL_KEYWORDS.some(kw => h.includes(kw))
+}
+
 module.exports = {
   PUNCTUATION_RE,
   normalizeHeader,
@@ -345,5 +429,8 @@ module.exports = {
   scoreRootRule,
   buildMergedAliases,
   isCostHeader,
-  isMetadataHeader
+  isMetadataHeader,
+  FALLBACK_COST_PROMO_KEYWORDS,
+  FALLBACK_SUMMARY_TOTAL_KEYWORDS,
+  isFallbackSummaryOrTotalHeader
 };

@@ -50,14 +50,13 @@ export default function ResultsSection({
   historyId,
   adCost = 0,
   onAdCostChange,
+  onResetAll,
   adminConfig,
   fileName = '',
   marketplace = '',
   onRecordEvent,
   packingCostPerProduct = {},
   setPackingCostPerProduct,
-  packingMode = {},
-  setPackingMode,
 }) {
   const [paymentSuccess, setPaymentSuccess] = useState(false)
   const [paymentLoading, setPaymentLoading] = useState(false)
@@ -107,9 +106,6 @@ export default function ResultsSection({
     }, 1500)
   }
 
-  const handlePackingModeChange = (productId, mode) => {
-    setPackingMode((prev) => ({ ...prev, [productId]: mode }))
-  }
 
   const handlePackingCostChange = (productId, value) => {
     setPackingCostPerProduct((prev) => ({ ...prev, [productId]: value }))
@@ -125,7 +121,6 @@ export default function ResultsSection({
       targetProfit,
       packingCost,
       packingCostPerProduct,
-      packingMode,
       computed?.feeRatio ?? 0.1,
       summary,
       adCostPeriod,
@@ -267,13 +262,10 @@ const totalHpp = summary?.totalHpp || 0
     // Total biaya packing dari penjumlahan per produk di tabel HPP
     // Rumus: packingPerPcs × qtyTerjual (per unit) untuk setiap produk terjual sukses
     const totalPackingFromTable = products.reduce((acc, p) => {
-      const mode = packingMode[p.id] || 'perUnit'
       const packingCostVal = packingCostPerProduct[p.id] || 0
       const units = Math.max(p.unitsSold || 0, 1)
-      const uniqueOrderCount = p.uniqueOrderCount || p.orders || 0
-      const totalPackingProduk = mode === 'perUnit'
-        ? packingCostVal * units
-        : packingCostVal * uniqueOrderCount
+      // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual sukses)
+      const totalPackingProduk = packingCostVal * units
       return acc + totalPackingProduk
     }, 0)
 
@@ -294,7 +286,7 @@ const totalHpp = summary?.totalHpp || 0
       feeRatio,
       totalBiayaPacking: totalPackingFromTable,
     }
-  }, [summary, packingCostPerProduct, packingMode, products, adCostPeriod])
+  }, [summary, packingCostPerProduct, products, adCostPeriod])
 
     
 
@@ -305,13 +297,9 @@ const totalHpp = summary?.totalHpp || 0
       const hppTotal = p.hppTotal || 0
       const hppValue = Number(p.hpp) || 0
 
-      // Biaya packing per produk berdasarkan mode (sama dengan ProfitLeakTable)
-      const mode = packingMode[p.id] || 'perUnit'
+      // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual sukses)
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-      const uniqueOrderCount = Number(p.uniqueOrderCount) || orders || 0
-      const totalPackingProduk = mode === 'perUnit'
-        ? packingCostVal * units
-        : packingCostVal * uniqueOrderCount
+      const totalPackingProduk = packingCostVal * units
 
       // netProfitProduk = settlement - (hpp * units + totalPackingProduk)
       const safeSettlement = isFinite(p.settlementAmount) ? p.settlementAmount : 0
@@ -321,7 +309,7 @@ const totalHpp = summary?.totalHpp || 0
       // Harga Jual Minimal Baru = (HPP per unit + biaya packing per unit) /
       //                           (1 - feeRatio - targetProfitRatio), dibulatkan ke atas ke .900
       // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
-      const packingPerUnit = mode === 'perUnit' ? packingCostVal : (units > 0 ? totalPackingProduk / units : 0)
+      const packingPerUnit = packingCostVal
       const effectiveHpp = hppValue
       const recommendedPrice = calculateRecommendedPrice(
         effectiveHpp + packingPerUnit,
@@ -499,9 +487,7 @@ const totalHpp = summary?.totalHpp || 0
           onPackingCostChange={handlePackingCostChange}
           adCostPeriod={adCost}
           onAdCostChange={onAdCostChange}
-          packingMode={packingMode}
-          setPackingMode={setPackingMode}
-          onPackingModeChange={handlePackingModeChange}
+          onResetAll={onResetAll}
           totalAllUnits={summary?.totalAllUnits || 0}
           totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
           totalUnitsReturned={summary?.totalUnitsReturned || 0}
@@ -787,7 +773,6 @@ const totalHpp = summary?.totalHpp || 0
               targetProfit={targetProfit}
               feeRatio={computed?.feeRatio ?? 0}
               packingCostPerProduct={packingCostPerProduct}
-              packingMode={packingMode}
               zoomed={isPriceTableZoomed}
             />
             

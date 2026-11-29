@@ -6,13 +6,11 @@ import { DollarSign, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
 function HppInputTable({
   products,
   onHppChange,
+  onResetAll,
   packingCost = 0,
   setPackingCost,
   packingCostPerProduct = {},
   onPackingCostChange,
-  packingMode = {},
-  setPackingMode,
-  onPackingModeChange,
   adCostPeriod = 0,
   onAdCostChange,
   totalAllUnits = 0,
@@ -69,7 +67,7 @@ function HppInputTable({
                 />
               </div>
               <button
-                onClick={() => onHppChange('RESET_ALL', 0)}
+                onClick={() => onResetAll?.()}
                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-lg hover:bg-red-100 text-xs font-medium transition shadow-sm"
               >
                 <RefreshCw className="w-3 h-3" /> Reset Semua ke 0
@@ -220,7 +218,7 @@ function HppInputTable({
             </div>
             <div className="flex items-center gap-3">
               <button
-                onClick={() => onHppChange('RESET_ALL', 0)}
+                onClick={() => onResetAll?.()}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-red-50 text-red-700 border border-red-200 rounded-lg hover:bg-red-100 text-sm font-medium transition shadow-sm shadow-hover"
               >
                 <RefreshCw className="w-4 h-4" /> Reset Semua ke 0
@@ -254,21 +252,17 @@ function HppInputTable({
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Harga Jual &amp; Dana Cair / pcs</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Modal HPP / PCS</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Biaya Packing / Pcs</th>
-                  <th className="px-4 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Mode Packing</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Laba/Rugi &amp; Status<br/><span className="text-[10px] text-slate-400">(Setelah potong modal &amp; packing)</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
             {products.map((p) => {
       const units = Math.max(p.unitsSold || 0, 1)
-      const uniqueOrderCount = Number(p.uniqueOrderCount) || p.orders || 0
       const avgPrice = p.unitsSold > 0 ? p.grossRevenue / p.unitsSold : 0
       const hppValue = Number(p.hpp) || 0
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-      const mode = packingMode[p.id] || 'perOrder'
-      const totalPackingProduk = mode === 'perUnit'
-        ? packingCostVal * units
-        : packingCostVal * uniqueOrderCount
+      // Selalu hitung packing per pcs (Biaya Packing / Pcs × jumlah produk terjual)
+      const totalPackingProduk = packingCostVal * units
 
       // Rincian Harga Jual & Dana Cair per pcs (enhancement 1)
       const oldPrice = p.productPrice > 0 ? p.productPrice : avgPrice
@@ -335,23 +329,7 @@ function HppInputTable({
                       placeholder="0"
                     />
                   </td>
-                  {/* Kolom 5b: Mode Packing */}
-                  <td className="px-4 py-4 text-right">
-                    <div className="flex items-center gap-1 justify-end">
-                      <button
-                        onClick={() => onPackingModeChange(p.id, 'perOrder')}
-                        className={`px-2 py-1 text-xs rounded border ${packingMode[p.id] === 'perOrder' ? 'bg-blue-100 text-blue-700 border-blue-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
-                      >
-                        Per Order
-                      </button>
-                      <button
-                        onClick={() => onPackingModeChange(p.id, 'perUnit')}
-                        className={`px-2 py-1 text-xs rounded border ${packingMode[p.id] === 'perUnit' ? 'bg-blue-100 text-blue-700 border-blue-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
-                      >
-                        Per Pcs
-                      </button>
-                    </div>
-                  </td>                  {/* Kolom 7: Laba/Rugi & Status — tersembunyi sebelum pembayaran QRIS */}
+                  {/* Kolom 6: Laba/Rugi & Status — tersembunyi sebelum pembayaran QRIS */}
                   <td className="px-6 py-4 text-right font-semibold">
                     <div className="text-right">
                       {/* Setelah bayar: tampilkan angka & status lengkap */}
@@ -403,7 +381,7 @@ function HppInputTable({
             )}
             {products.length === 0 && (
               <tr>
-                <td colSpan="6" className="px-6 py-8 text-center text-slate-500">
+                <td colSpan="5" className="px-6 py-8 text-center text-slate-500">
                   Belum ada data produk. Silakan unggah laporan terlebih dahulu.
                 </td>
               </tr>
@@ -497,8 +475,7 @@ export default React.memo(HppInputTable, (prev, next) => {
   if (prev.isPaid !== next.isPaid) return false
   if (prev.returnedOrders !== next.returnedOrders) return false
   if (prev.isZoomed !== next.isZoomed) return false
-  // packingCostPerProduct & packingMode diubah pengguna — harus triggers re-render
+  // packingCostPerProduct diubah pengguna — harus triggers re-render
   if (prev.packingCostPerProduct !== next.packingCostPerProduct) return false
-  if (prev.packingMode !== next.packingMode) return false
   return true
 })

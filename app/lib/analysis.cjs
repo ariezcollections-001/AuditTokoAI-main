@@ -1,5 +1,5 @@
 ﻿const XLSX = require('xlsx-js-style')
-const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases } = require('./columnAliases.cjs')
+const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases, FALLBACK_COST_PROMO_KEYWORDS, FALLBACK_SUMMARY_TOTAL_KEYWORDS, isFallbackSummaryOrTotalHeader } = require('./columnAliases.cjs')
 
 /* ============================================================================
    SMART HEADER MAPPER - Multi-marketplace column recognition
@@ -1151,14 +1151,14 @@ function isRowTotalPriceColumn(colName) {
 function classifyOrderStatus(statusStr) {
   if (!statusStr) return 'valid'
   const s = String(statusStr).toLowerCase()
-  const cancelledWords = ['batal', 'dibatalkan', 'cancel', 'cancelled', 'void', 'failed', 'gagal', 'expired']
+  const cancelledWords = ['batal', 'dibatalkan', 'cancel', 'cancelled', 'canceled', 'void', 'failed', 'gagal', 'expired']
   const returnedWords = ['retur', 'return', 'returned', 'pengembalian', 'refund', 'refunded', 'dikembalikan', 'komplain', 'dispute']
   if (cancelledWords.some(w => s.includes(w))) return 'cancelled'
   if (returnedWords.some(w => s.includes(w))) return 'returned'
   return 'valid'
 }
 
-function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', targetProfit = DEFAULT_TARGET_PROFIT, packingCost = 0, packingCostPerProduct = {}, packingMode = {}, adCost = 0) {
+function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', targetProfit = DEFAULT_TARGET_PROFIT, packingCost = 0, packingCostPerProduct = {}, adCost = 0) {
   const products = {}
   const claims = []
   const returnedOrders = []
@@ -1246,12 +1246,146 @@ initShopeeDeductionColumns()
     { key: 'commission', label: 'Komisi' },
     { key: 'paymentFee', label: 'Biaya Pembayaran' },
     { key: 'shippingDifference', label: 'Selisih Ongkir' },
+    // === TikTok Shop fee columns (dikenali sebagai komponen potongan biaya) ===
+    { key: 'tiktokCommissionFee', label: 'TikTok Shop commission fee' },
+    { key: 'tiktokPaymentFee', label: 'Payment fee' },
+    { key: 'tiktokAffiliateCommission', label: 'Affiliate commission' },
+    { key: 'tiktokAffiliatePartnerCommission', label: 'Affiliate partner commission' },
+    { key: 'tiktokDynamicCommission', label: 'Dynamic commission' },
+    { key: 'tiktokSFPServiceFee', label: 'SFP service fee' },
+    { key: 'tiktokCashbackServiceFee', label: 'Cashback service fee' },
+    { key: 'tiktokLiveSpecialsServiceFee', label: 'Live Specials service fee' },
+    { key: 'tiktokVoucherXtraServiceFee', label: 'Voucher Xtra service fee' },
+    { key: 'tiktokEAMSProgramServiceFee', label: 'EAMS Program service fee' },
+    { key: 'tiktokFBTfulfillmentFee', label: 'FBT fulfillment fee' },
   ]
   const seenDeductionKeys = new Set()
   const deductionColumns = rawDeductionColumns.filter((dc) => {
     if (seenDeductionKeys.has(dc.key)) return false
     seenDeductionKeys.add(dc.key)
     return true
+  })
+
+  // ============================================================================
+  // FALLBACK: Deteksi otomatis kolom potongan baru yang belum terdaftar di alias eksplisit
+  // ============================================================================
+  // Kumpulkan header yang sudah tertangani (dari mapping values)
+  const mappedHeaders = new Set()
+  for (const [, colName] of Object.entries(mapping)) {
+    if (!String(colName).startsWith('cost_') && !String(colName).startsWith('meta_')) {
+      mappedHeaders.add(String(colName).toLowerCase().trim())
+    }
+  }
+
+  // Cek apakah header sudah tercakup dalam ALIASES (normalized)
+  function isHeaderCoveredByAliases(header) {
+    const norm = normalizeHeader(header)
+    for (const [, aliasList] of Object.entries(ALIASES)) {
+      for (const alias of aliasList) {
+        if (normalizeHeader(alias) === norm) return true
+      }
+    }
+    return false
+  }
+
+  // Cek apakah header adalah kolom utama (produk/ongkir/refund/dll yang tidak boleh jadi potongan)
+  function isFallbackMainColumn(header) {
+    const h = String(header).toLowerCase().trim()
+    if (h === 'type' || h === 'transaction type' || h === 'order type' || h === 'jenis transaksi' || h === 'jenis pesanan') return true
+    for (const [key, aliasList] of Object.entries(ALIASES)) {
+      if (key === 'cost_' || key.startsWith('cost_')) continue
+      for (const alias of aliasList) {
+        if (normalizeHeader(alias) === h) return true
+      }
+    }
+    return false
+  }
+
+  // Cek apakah header mengandung kata kunci biaya/promo
+  function isFallbackCostPromoHeader(header) {
+    const h = String(header).toLowerCase()
+    return FALLBACK_COST_PROMO_KEYWORDS.some(kw => h.includes(kw))
+  }
+
+  // Kumpulkan kolom potongan fallback dari header yang belum terdeteksi (berdasarkan kata kunci)
+  const fallbackDeductionColumns = []
+  const fallbackHeaderSet = new Set()
+
+  for (const header of allRowHeaders) {
+    const hLower = String(header).toLowerCase().trim()
+
+    // Skip jika sudah di-mapping atau tercakup dalam alias
+    if (mappedHeaders.has(hLower) || isHeaderCoveredByAliases(header)) continue
+    // Skip jika non-finansial
+    if (isNonFinancialColumn(header)) continue
+    // Skip jika kolom ringkasan/total
+    if (isFallbackSummaryOrTotalHeader(header)) continue
+    // Skip jika kolom utama
+    if (isFallbackMainColumn(header)) continue
+    // Skip jika sudah ada di fallback
+    if (fallbackHeaderSet.has(hLower)) continue
+
+    // Cek kata kunci biaya/promo
+    if (isFallbackCostPromoHeader(header)) {
+      fallbackDeductionColumns.push({ key: `fallback_${fallbackHeaderSet.size}`, label: header })
+      fallbackHeaderSet.add(hLower)
+    }
+  }
+
+  // Deteksi berbasis data: kolom dengan mayoritas nilai negatif pada pesanan selesai
+  // (hanya untuk kolom yang belum masuk fallback di atas)
+  if (rows.length > 0) {
+    const completedRows = rows.filter(row => {
+      // Inline getStr equivalent (getStr didefinisikan di bawah blok ini)
+      let status = ''
+      const statusCol = mapping.status
+      if (statusCol && row[statusCol] !== undefined && row[statusCol] !== '') {
+        status = String(row[statusCol]).trim()
+      } else {
+        const rowKeyByLower = {}
+        for (const rk of Object.keys(row)) rowKeyByLower[String(rk).toLowerCase()] = rk
+        for (const fb of ['Status Pesanan', 'status', 'status pesanan', 'order status', 'order_status', 'Status Settlement', 'status settlement']) {
+          const actualKey = row[fb] !== undefined ? fb : rowKeyByLower[String(fb).toLowerCase()]
+          if (actualKey && row[actualKey] !== undefined && row[actualKey] !== '') {
+            status = String(row[actualKey]).trim()
+            break
+          }
+        }
+      }
+      return classifyOrderStatus(status) === 'valid' || !status
+    })
+
+    for (const header of allRowHeaders) {
+      const hLower = String(header).toLowerCase().trim()
+      if (fallbackHeaderSet.has(hLower)) continue
+      if (mappedHeaders.has(hLower) || isHeaderCoveredByAliases(header)) continue
+      if (isNonFinancialColumn(header)) continue
+      if (isFallbackSummaryOrTotalHeader(header)) continue
+      if (isFallbackMainColumn(header)) continue
+
+      // Hitung rasio nilai negatif pada baris selesai
+      let negCount = 0
+      let totalCount = 0
+      for (const row of completedRows) {
+        const val = toNumber(row[header])
+        if (val !== 0) {
+          totalCount++
+          if (val < 0) negCount++
+        }
+      }
+      // Jika lebih dari 50% nilai non-nol adalah negatif, masukkan sebagai potongan
+      if (totalCount > 0 && negCount / totalCount > 0.5) {
+        fallbackDeductionColumns.push({ key: `fallback_${fallbackHeaderSet.size}`, label: header })
+        fallbackHeaderSet.add(hLower)
+      }
+    }
+  }
+
+  // Inisialisasi deductionBreakdownMap untuk kolom fallback
+  fallbackDeductionColumns.forEach((col) => {
+    if (!deductionBreakdownMap[col.key]) {
+      deductionBreakdownMap[col.key] = { label: col.label, amount: 0 }
+    }
   })
 
   // Deteksi kolom potongan tambahan dari mapping cost_* (deteksi otomatis)
@@ -1337,6 +1471,8 @@ initShopeeDeductionColumns()
   let originalIndexCounter = 0
   // Akumulator total selisih ongkir beban penjual (seluruh variasi kolom)
   let summaryShippingDiffTotal = 0
+  // Akumulator total Logistics adjustment (TikTok Shop) - dikurangkan dari laba bersih
+  let totalLogisticsAdjustment = 0
 
   for (const row of rows) {
     const orderId = getStr(row, 'orderId', ['No. Pesanan', 'order id', 'invoice'])
@@ -1358,6 +1494,25 @@ initShopeeDeductionColumns()
   // Track orderId yang sudah memiliki grossRevenue (omzet kotor) terhitung
   for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
     const row = rows[rowIdx]
+
+    // ============================================================================
+    // Deteksi baris Logistics adjustment (TikTok Shop) — jangan masukkan ke tabel produk
+    // Type berisi "adjustment" atau "logistics", Order status = "Completed",
+    // Quantity = 0, Total settlement amount negatif (misal -5000).
+    // Nominal absolut dikomponen ke Selisih Ongkir (Beban Penjual) dan dikurangkan
+    // dari Laba Bersih Toko Sesungguhnya.
+    // ============================================================================
+    const typeRaw = getStr(row, 'transactionType', ['Type', 'type', 'order type', 'transaction type', 'jenis transaksi', 'jenis pesanan']) || ''
+    const isLogisticsAdjustment = /adjustment|logistics/i.test(typeRaw)
+    if (isLogisticsAdjustment) {
+      const adjSettlement = Math.abs(toNumber(row['settlementAmount'] || row['Total Penghasilan'] || row['settlement amount'] || row['amount'] || 0))
+      if (adjSettlement > 0) {
+        summaryShippingDiffTotal += adjSettlement
+        totalLogisticsAdjustment += adjSettlement
+      }
+      continue // Jangan masukkan ke products / Input Modal & Packing
+    }
+
     const orderId = getStr(row, 'orderId', ['No. Pesanan', 'order id', 'invoice'])
     const productNameRaw = getStr(row, 'productName', ['Nama Produk', 'product name', 'produk']) || ''
     const sku = getStr(row, 'sku', ['SKU', 'sku', 'kode produk']) || ''
@@ -1479,6 +1634,13 @@ initShopeeDeductionColumns()
         const val = toNumber(row[actualCol] || 0)
         if (val !== 0) lostFeeAmount += Math.abs(val)
       })
+      // Akumulasi kolom potongan fallback untuk baris retur
+      fallbackDeductionColumns.forEach((dc) => {
+        const actualCol = dc.label
+        if (!allRowHeaders.includes(actualCol)) return
+        const val = toNumber(row[actualCol] || 0)
+        if (val !== 0) lostFeeAmount += Math.abs(val)
+      })
       // Nominal settlement negatif = biaya hangus / kembali ongkir ditanggung penjual
       if (safeSettlement < 0) {
         lostFeeAmount += Math.abs(safeSettlement)
@@ -1525,6 +1687,10 @@ initShopeeDeductionColumns()
       return rk !== undefined ? row[rk] : undefined
     }
     const totalPriceFallbackCols = [
+      // Prioritaskan kolom total baris TikTok Shop terlebih dahulu
+      'total revenue', 'Total Revenue', 'TOTAL REVENUE',
+      'subtotal after seller discounts', 'Subtotal After Seller Discounts',
+      // Kolom total baris Shopee
       'Total Harga Produk', 'Subtotal Produk', 'Total Pembayaran', 'Total Tagihan',
       'Total Harga', 'Total Penjualan', 'Total Bayar', 'Grand Total', 'Jumlah Total',
       'Subtotal', 'Total Produk', 'Total Harga Jual', 'Harga Total',
@@ -1598,11 +1764,12 @@ initShopeeDeductionColumns()
     }
 
     // --- Deteksi Selisih Ongkir Bersih per Baris Pesanan (hanya baris sukses) ---
-    // selisihOngkir = Math.max(0, |shippingActual| - (|shippingBuyer| + |gratisOngkirShopee|))
+    // selisihOngkir = Math.max(0, |shippingActual| - (|shippingBuyer| + |gratisOngkirMarketplace| + |gratisOngkirShopee|))
+    // gratisOngkirMarketplace = Platform shipping fee discount (TikTok subsidi ongkir)
     // Hanya hitung jika selisihOngkir > 0 (beban penjual nyata, tidak impas)
     const shippingBuyer = safeShippingRevenue || safeBuyerShipping
     const shippingActual = safeShippingBorneBySeller || safeShippingActualCourier || safeShippingPaidToCourier || get(row, 'shippingActual')
-    const selisihOngkir = Math.max(0, Math.abs(shippingActual || 0) - (Math.abs(shippingBuyer || 0) + Math.abs(safeGratisOngkirShopee || 0)))
+    const selisihOngkir = Math.max(0, Math.abs(shippingActual || 0) - (Math.abs(shippingBuyer || 0) + Math.abs(safeGratisOngkirShopee || 0) + Math.abs(safeShippingDeduction || 0)))
 
     // Simpan ke properti produk untuk referensi Sheet 2 / detail
     const pForDiff = products[productKey]
@@ -1659,6 +1826,28 @@ initShopeeDeductionColumns()
       if (!actualCol || usedDeductionCols.has(actualCol)) return
       // Blokir kolom non-finansial (tanggal/waktu/dll) dari rincian potongan
       if (isNonFinancialColumn(actualCol)) return
+      // Blokir kolom ringkasan "Total fees" agar tidak ikut ke deductionBreakdown
+      // (rinciannya sudah dipecah ke komponen fee individual di atas)
+      if (/total\s*fees/i.test(actualCol)) return
+      // Hindari double-counting sellerDiscount jika Total revenue /
+      // Subtotal after seller discounts sudah merupakan harga setelah diskon penjual.
+      // Jika kolom harga produk (productPrice) berasal dari total revenue /
+      // subtotal after seller discounts, diskon penjual sudah tercermin di dalamnya.
+      if (dc.key === 'sellerDiscount') {
+        const priceSrc = get(row, 'productPrice', ['Total Harga Produk', 'subtotal produk', 'product price'])
+        const priceSrcNorm = String(priceSrc || '').toLowerCase()
+        if (/total revenue|subtotal after seller discounts|subtotal before seller discounts/.test(priceSrcNorm)) {
+          return
+        }
+      }
+      // Platform shipping fee discount adalah SUBSIDI ongkir dari platform
+      // (TikTok), bukan potongan penjual. Jangan masukkan ke deductionBreakdown.
+      if (dc.key === 'shippingDeduction') {
+        const actualColLower = String(actualCol || '').toLowerCase()
+        if (/platform shipping fee discount|seller shipping fee discount/.test(actualColLower)) {
+          return
+        }
+      }
       usedDeductionCols.add(actualCol)
       const val = toNumber(row[actualCol] || 0)
       if (val !== 0) {
@@ -1679,6 +1868,20 @@ initShopeeDeductionColumns()
           deductionBreakdownMap[dc.label] = { label: dc.label, amount: 0 }
         }
         deductionBreakdownMap[dc.label].amount += Math.abs(val)
+      }
+    })
+
+    // Akumulasi kolom potongan fallback (deteksi otomatis baru dari header yang belum terdaftar)
+    fallbackDeductionColumns.forEach((dc) => {
+      const actualCol = dc.label // nama header asli
+      if (!allRowHeaders.includes(actualCol)) return
+      if (isNonFinancialColumn(actualCol)) return
+      const val = toNumber(row[actualCol] || 0)
+      if (val !== 0) {
+        if (!deductionBreakdownMap[dc.key]) {
+          deductionBreakdownMap[dc.key] = { label: dc.label, amount: 0 }
+        }
+        deductionBreakdownMap[dc.key].amount += Math.abs(val)
       }
     })
 
@@ -1715,7 +1918,6 @@ initShopeeDeductionColumns()
         recommendedPrice: 0,
         originalColumns: {},
         uniqueOrders: new Set(),
-        packingMode: 'perOrder',
         packingCostPerUnit: 0,
         originalIndex: originalIndexCounter++,
       }
@@ -1774,17 +1976,11 @@ initShopeeDeductionColumns()
     p.hppTotal = effectiveHpp * p.unitsSoldSuccess
     // Konversi Set uniqueOrders menjadi jumlah pesanan unik
     p.uniqueOrderCount = p.uniqueOrders instanceof Set ? p.uniqueOrders.size : (p.uniqueOrders || 0)
-    // Jika file tidak memiliki kolom No. Pesanan, kunci mode packing ke Per Pcs
-    // (tidak bisa mengakresi resi tanpa nomor pesanan)
-    const effectivePackingMode = hasOrderIdColumn ? (packingMode[p.id] || 'perUnit') : 'perUnit'
-    p.packingMode = effectivePackingMode
-    // Biaya packing per unit berdasarkan packing mode produk (per-produk dari input pengguna)
+    // Selalu hitung packing per pcs (Biaya Packing / Pcs × jumlah produk terjual sukses)
     const packingCostVal = packingCostPerProduct[p.id] || packingCost || 0
-    const totalPacking = effectivePackingMode === 'perUnit'
-      ? packingCostVal * p.unitsSoldSuccess
-      : packingCostVal * p.uniqueOrderCount
+    const totalPacking = packingCostVal * p.unitsSoldSuccess
     // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
-    const packingCostPerUnit = effectivePackingMode === 'perUnit' ? packingCostVal : (p.unitsSoldSuccess > 0 ? totalPacking / p.unitsSoldSuccess : 0)
+    const packingCostPerUnit = packingCostVal
     p.packingCostPerUnit = packingCostPerUnit
     p.totalPackingProduk = totalPacking
     const effectiveHppWithPacking = effectiveHpp + packingCostPerUnit
@@ -1908,8 +2104,8 @@ initShopeeDeductionColumns()
     totalAdCost: adCost,
     // Langkah 3: Laba Bersih Sesungguhnya = Dana Bersih Cair - Modal HPP - Packing - Iklan
     labaBersihSesungguhnya: isFinite(baseSettlementAmount) && isFinite(totalHppVal) && isFinite(totalPackingVal) && isFinite(totalAdCostVal)
-      ? baseSettlementAmount - totalHppVal - totalPackingVal - totalAdCostVal - totalRefundCosts
-      : baseSettlementAmount - totalRefundCosts,
+      ? baseSettlementAmount - totalHppVal - totalPackingVal - totalAdCostVal - totalRefundCosts - totalLogisticsAdjustment
+      : baseSettlementAmount - totalRefundCosts - totalLogisticsAdjustment,
     // globalDeductions dikurangkan dari netProfit agar laba bersih benar-benar akurat
     netProfit: safeReduce(dedupedProductList, 'netProfit') - (isFinite(globalDeductions) ? globalDeductions : 0),
     totalLoss: safeReduce(lossProducts, 'netProfit') < 0 ? Math.abs(safeReduce(lossProducts, 'netProfit')) : 0,
@@ -2000,7 +2196,6 @@ function generateMassUpdateExcel(
   targetProfit = 0.15,
   packingCost = 0,
   packingCostPerProduct = {},
-  packingMode = {},
   feeRatio = 0.1,
   summary = {},
   adCostPeriod = 0,
@@ -2037,11 +2232,8 @@ function generateMassUpdateExcel(
     const uniqueOrderCount = Number(p.uniqueOrderCount) || orders || 0
     const hppValue = Number(p.hpp) || 0
     const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-    const mode = packingMode[p.id] || 'perOrder'
-
-    const totalPackingProduk = mode === 'perUnit'
-      ? packingCostVal * units
-      : packingCostVal * uniqueOrderCount
+    // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual)
+    const totalPackingProduk = packingCostVal * units
     // Tampilkan nilai packingPerPcs yang diinput user (bukan total/units)
     const packingPerUnit = packingCostVal || 0
 

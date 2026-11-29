@@ -12,7 +12,6 @@ export default function ProfitLeakTable({
   targetProfit = 0.15,
   feeRatio = 0.1,
   packingCostPerProduct = {},
-  packingMode = {},
   zoomed = false,
 }) {
   // Hitung ulang laba/rugi per produk dan harga jual baru sesuai biaya packing terbaru
@@ -24,14 +23,11 @@ export default function ProfitLeakTable({
       const hppTotal = p.hppTotal || 0
       const hppValue = Number(p.hpp) || 0
 
-      // Biaya packing per produk berdasarkan mode (Per Resi atau Per Pcs)
-      const mode = packingMode[p.id] || 'perUnit'
+      // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual)
       const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-      const totalPackingProduk = mode === 'perUnit'
-        ? packingCostVal * units
-        : packingCostVal * uniqueOrderCount
+      const totalPackingProduk = packingCostVal * units
       // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
-      const packingPerUnit = mode === 'perUnit' ? packingCostVal : (units > 0 ? totalPackingProduk / units : 0)
+      const packingPerUnit = packingCostVal
 
       // --- Harga jual lama (oldPrice) dari data laporan ---
       const grossRevenue = p.grossRevenue || p.totalGross || 0
@@ -142,16 +138,14 @@ export default function ProfitLeakTable({
         hppValue,
         packingPerUnit,
         totalModalUnit: Math.round(totalModalUnit),
-        packingMode: mode,
         packingCostVal,
-        uniqueOrderCount,
       }
     }
 
     return {
       products: products.map(recomputeProduct),
     }
-  }, [products, packingCost, targetProfit, feeRatio, packingCostPerProduct, packingMode])
+  }, [products, packingCost, targetProfit, feeRatio, packingCostPerProduct])
 
   // Render baris tabel dengan 7 kolom transparan
   const renderProductRows = (products) => {

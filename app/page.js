@@ -112,7 +112,6 @@ export default function Home() {
   const [targetProfit, setTargetProfit] = useState(0.15)
   const [packingCost, setPackingCost] = useState(2000)
   const [packingCostPerProduct, setPackingCostPerProduct] = useState({})
-  const [packingMode, setPackingMode] = useState({})
   const [adCost, setAdCost] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
   const [paid, setPaid] = useState(false)
@@ -333,7 +332,6 @@ export default function Home() {
           hppInputs,
           packingCost,
           packingCostPerProduct,
-          packingMode,
           adCost,
           targetProfit,
           unlocked,
@@ -344,7 +342,7 @@ export default function Home() {
         await idbSave(SESSION_PROGRESS_KEY, progress)
       } catch {}
     })()
-  }, [hppInputs, packingCost, packingCostPerProduct, packingMode, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
+  }, [hppInputs, packingCost, packingCostPerProduct, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
 
   // Simpan packingCost ke history aktif saat berubah (dengan preservasi createdAt/expiresAt)
   useEffect(() => {
@@ -427,6 +425,45 @@ export default function Home() {
 
   const handleFileProcessed = useCallback(
     async (records, mapping, headers, fileName, requiredColumnConfidence = {}) => {
+      // ============================================================================
+      // RESET manual inputs saat file baru di-upload (agar nilai dari file lama
+      // tidak menempel dan ikut tersimpan di IndexedDB)
+      // Menggunakan variabel lokal karena React state update bersifat async:
+      // variabel state (adCost, hppInputs, dll.) masih bernilai lama saat
+      // calculateAnalysis dipanggil di baris berikutnya.
+      // ============================================================================
+      const nextHpp = {}
+      const nextPackingCost = 2000
+      const nextPackingCostPerProduct = {}
+      const nextAdCost = 0
+
+      setHppInputs(nextHpp)
+      setPackingCost(nextPackingCost)
+      setPackingCostPerProduct(nextPackingCostPerProduct)
+      setAdCost(nextAdCost)
+
+      // Bersihkan progres sesi di IndexedDB dengan data kosong/baru
+      const now = Date.now()
+      if (IS_CLIENT) {
+        ;(async () => {
+          try {
+            await idbSave(SESSION_PROGRESS_KEY, {
+              createdAt: now,
+              expiresAt: now + SESSION_TTL_MS,
+              hppInputs: nextHpp,
+              packingCost: nextPackingCost,
+              packingCostPerProduct: nextPackingCostPerProduct,
+              adCost: nextAdCost,
+              targetProfit,
+              unlocked,
+              paid,
+              isAlreadyPaid,
+              updatedAt: new Date().toISOString(),
+            })
+          } catch {}
+        })()
+      }
+
       setShowUploadLoading(true)
       setUploadStartTime(Date.now())
       setUploadProgress({ step: 1, status: 'Membaca struktur kolom laporan...', progress: 10 })
@@ -453,7 +490,7 @@ export default function Home() {
       try {
         setFileData({ fileName, headers, records, mapping })
         setDetectedFormat(marketplace === 'auto' ? 'Terdeteksi Otomatis' : marketplace)
-        const result = calculateAnalysis(records, mapping, hppInputs, marketplace, targetProfit, packingCost, adCost)
+        const result = calculateAnalysis(records, mapping, nextHpp, marketplace, targetProfit, nextPackingCost, nextAdCost)
 
         // === Zero-Safety Trigger di page.js (pelindung terakhir sebelum ResultsSection) ===
         // Jika ada baris data namun total omzet kotor atau total dana cair <= 0,
@@ -593,11 +630,11 @@ export default function Home() {
           createdAt: now,
           expiresAt: now + SESSION_TTL_MS,
           analysisResult: normalizeAnalysisResult(result),
-          hppMap: hppInputs,
-          packingMap: packingCost,
-          packingCost,
-          adsCost: adCost,
-          adCost,
+          hppMap: nextHpp,
+          packingMap: nextPackingCost,
+          packingCost: nextPackingCost,
+          adsCost: nextAdCost,
+          adCost: nextAdCost,
           targetProfit,
           isUnlocked: unlocked,
           unlocked,
@@ -677,7 +714,6 @@ export default function Home() {
     setTargetProfit(item.targetProfit ?? 0.15)
     setPackingCost(item.packingCost != null ? item.packingCost : item.packingMap ?? 2000)
     setPackingCostPerProduct(item.packingCostPerProduct || {})
-    setPackingMode(item.packingMode || {})
     setAdCost(item.adCost != null ? item.adCost : item.adsCost ?? 0)
     const isUnlocked = item.isUnlocked === true || item.isPaid === true || item.unlocked === true
     setUnlocked(isUnlocked)
@@ -745,7 +781,6 @@ export default function Home() {
           setHppInputs(item.hppMap || {})
           setPackingCost(item.packingCost != null ? item.packingCost : item.packingMap ?? 2000)
           setPackingCostPerProduct(item.packingCostPerProduct || {})
-          setPackingMode(item.packingMode || {})
           setAdCost(item.adCost != null ? item.adCost : item.adsCost ?? 0)
           setTargetProfit(item.targetProfit ?? 0.15)
           const isUnlocked = item.isUnlocked === true || item.isPaid === true || item.unlocked === true
@@ -834,7 +869,6 @@ export default function Home() {
       packingMap: packingCost,
       packingCost,
       packingCostPerProduct,
-      packingMode,
       adsCost: adCost,
       adCost,
       targetProfit,
@@ -1044,6 +1078,29 @@ export default function Home() {
 
   const handleHppChange = useCallback(
     (productKey, newHpp) => {
+      // Jika productKey === 'RESET_ALL', kosongkan seluruh input HPP
+      if (productKey === 'RESET_ALL') {
+        const next = {}
+        setHppInputs(next)
+        if (activeHistoryId) {
+          handleUpdateHistory(activeHistoryId, { hppMap: next, isPaid: true })
+        }
+        if (fileData?.records && fileData?.headers) {
+          const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
+          const result = calculateAnalysis(
+            fileData.records,
+            mapping,
+            next,
+            marketplace,
+            targetProfit,
+            packingCost,
+            adCost
+          )
+          setAnalysisResult(normalizeAnalysisResult(result))
+        }
+        return
+      }
+
       const next = { ...hppInputs, [productKey]: newHpp }
 
       setHppInputs(next)
@@ -1069,6 +1126,75 @@ export default function Home() {
     [activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit, packingCost, hppInputs]
   )
 
+  // Reset semua input manual (HPP, Packing, Iklan) ke default dan simpan ke IndexedDB
+  const handleResetAllInputs = useCallback(async () => {
+    const nextHpp = {}
+    const nextPackingCost = 2000
+    const nextPackingCostPerProduct = {}
+    const nextAdCost = 0
+
+    setHppInputs(nextHpp)
+    setPackingCost(nextPackingCost)
+    setPackingCostPerProduct(nextPackingCostPerProduct)
+    setAdCost(nextAdCost)
+
+    // Simpan ke IndexedDB
+    const now = Date.now()
+    if (IS_CLIENT) {
+      ;(async () => {
+        try {
+          const existing = await idbLoad(SESSION_PROGRESS_KEY)
+          let parsed = { createdAt: null, expiresAt: null }
+          if (existing) parsed = existing
+          await idbSave(SESSION_PROGRESS_KEY, {
+            createdAt: parsed.createdAt || now,
+            expiresAt: parsed.expiresAt || now + SESSION_TTL_MS,
+            hppInputs: nextHpp,
+            packingCost: nextPackingCost,
+            packingCostPerProduct: nextPackingCostPerProduct,
+            adCost: nextAdCost,
+            targetProfit,
+            unlocked,
+            paid,
+            isAlreadyPaid,
+            updatedAt: new Date().toISOString(),
+          })
+        } catch {}
+      })()
+    }
+
+    // Update history aktif jika ada
+    if (activeHistoryId) {
+      handleUpdateHistory(activeHistoryId, {
+        hppMap: nextHpp,
+        packingMap: nextPackingCost,
+        packingCost: nextPackingCost,
+        adsCost: nextAdCost,
+        adCost: nextAdCost,
+        packingCostPerProduct: nextPackingCostPerProduct,
+      })
+    }
+
+    // Re-run analisis jika sudah ada data penjualan
+    if (fileData?.records && fileData?.headers) {
+      const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
+      const result = calculateAnalysis(
+        fileData.records,
+        mapping,
+        nextHpp,
+        marketplace,
+        targetProfit,
+        nextPackingCost,
+        nextAdCost,
+        nextPackingCostPerProduct
+      )
+      setAnalysisResult(normalizeAnalysisResult(result))
+    }
+  }, [
+    activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit,
+    unlocked, paid, isAlreadyPaid, IS_CLIENT,
+  ])
+
   // Re-run analisis saat HPP, target profit, atau packing cost berubah
   useEffect(() => {
     if (!fileData?.records || !fileData?.headers) return
@@ -1081,11 +1207,10 @@ export default function Home() {
       targetProfit,
       packingCost,
       packingCostPerProduct,
-      packingMode,
       adCost
     )
     setAnalysisResult(normalizeAnalysisResult(result))
-  }, [hppInputs, targetProfit, packingCost, packingCostPerProduct, packingMode, marketplace, fileData])
+  }, [hppInputs, targetProfit, packingCost, packingCostPerProduct, marketplace, fileData])
 
   // Sembunyikan popup loading setelah view berubah ke 'results'
   // Agar popup tetap terlihat minimal 2.5 detik selama transisi
@@ -1299,8 +1424,6 @@ export default function Home() {
               setPackingCost={setPackingCost}
               packingCostPerProduct={packingCostPerProduct}
               setPackingCostPerProduct={setPackingCostPerProduct}
-              packingMode={packingMode}
-              setPackingMode={setPackingMode}
               onBackToHome={handleBackToHome}
               isAlreadyPaid={isAlreadyPaid}
               isPaid={paid}
@@ -1308,6 +1431,7 @@ export default function Home() {
               historyId={activeHistoryId}
               adCost={adCost}
               onAdCostChange={setAdCost}
+              onResetAll={handleResetAllInputs}
               adminConfig={adminConfig}
               fileName={fileData?.fileName || ''}
               marketplace={marketplace || 'auto'}
