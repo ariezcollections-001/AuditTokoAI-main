@@ -30,13 +30,9 @@ export default function ProfitLeakTable({
       const packingPerUnit = packingCostVal
 
       // --- Harga jual lama (oldPrice) dari data laporan ---
+      // Selalu per pcs: totalRevenue / units, konsisten untuk semua produk dengan qty > 1
       const grossRevenue = p.grossRevenue || p.totalGross || 0
-      const oldPrice =
-        p.productPrice > 0
-          ? p.productPrice
-          : units > 0
-          ? grossRevenue / units
-          : 0
+      const oldPrice = units > 0 ? grossRevenue / units : 0
       // Uang bersih diterima penjual per unit
       const netReceivedPerUnit =
         units > 0 ? (p.settlementAmount || 0) / units : 0

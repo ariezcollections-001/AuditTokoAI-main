@@ -1260,6 +1260,7 @@ function classifyOrderStatus(statusStr) {
 function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', targetProfit = DEFAULT_TARGET_PROFIT, packingCost = 0, packingCostPerProduct = {}, adCost = 0) {
   const products = {}
   const claims = []
+  const shippingDifferenceItems = []
   const returnedOrders = []
   // Order ID ├óÔÇáÔÇÖ selisih ongkir pertama (untuk deduplikasi ongkir tingkat order yang di-duplikasi di semua baris produk)
   const shippingDiffByOrderId = new Map()
@@ -1903,41 +1904,40 @@ initShopeeDeductionColumns()
       pForDiff.shippingDiff = (pForDiff.shippingDiff || 0) + selisihOngkir
     }
 
-    // Deduplikasi ongkir tingkat order: jika orderId sudah ada dengan selisih ongkir identik, skip (hindari double-count)
-    // Jika selisih berbeda (ongkir per item), hitung sebagai item terpisah
+    // Simpan ke daftar tabel rincian (semua baris produk dengan selisih ongkir > 0 selalu masuk)
+    if (selisihOngkir > 0) {
+      const diffItem = {
+        orderId: orderId || `ORD-${Date.now()}`,
+        product: productNameRaw,
+        sku: sku || '-',
+        resi: resi || '-',
+        difference: selisihOngkir,
+        shippingDiffSource: 'Selisih Ongkir Bersih',
+        type: 'shipping_burden'
+      }
+      claims.push(diffItem)
+      shippingDifferenceItems.push(diffItem)
+    }
+
+    // Deduplikasi TOTAL tingkat order: hitung total sekali per orderId unik (hindari double-count pada ringkasan)
     if (orderId) {
       const prevDiff = shippingDiffByOrderId.get(orderId)
-      if (prevDiff !== undefined && prevDiff === selisihOngkir) {
-        // Duplikasi identik ├óÔÇáÔÇÖ skip
-      } else {
+      if (prevDiff === undefined) {
         shippingDiffByOrderId.set(orderId, selisihOngkir)
-        // Masukkan ke claims hanya jika selisih ongkir beban penjual nyata (> 0)
         if (selisihOngkir > 0) {
-          claims.push({
-            orderId: orderId || `ORD-${Date.now()}`,
-            product: productNameRaw,
-            sku: sku || '-',
-            resi: resi || '-',
-            difference: selisihOngkir,
-            shippingDiffSource: 'Selisih Ongkir Bersih'
-          })
+          summaryShippingDiffTotal += selisihOngkir
         }
-        // Akumulasi total selisih ongkir beban penjual (hanya nilai > 0)
+      } else if (prevDiff !== selisihOngkir) {
+        // Order yang sama tapi selisih berbeda per item — akumulasi selisih tambahan
+        shippingDiffByOrderId.set(orderId, selisihOngkir)
         if (selisihOngkir > 0) {
           summaryShippingDiffTotal += selisihOngkir
         }
       }
+      // Jika prevDiff === selisihOngkir (produk lain di order yang sama, nilai sama) → total sudah dihitung, skip
     } else {
       // Tanpa orderId, proses sebagai baris tunggal
       if (selisihOngkir > 0) {
-        claims.push({
-          orderId: `ORD-${Date.now()}`,
-          product: productNameRaw,
-          sku: sku || '-',
-          resi: resi || '-',
-          difference: selisihOngkir,
-          shippingDiffSource: 'Selisih Ongkir Bersih'
-        })
         summaryShippingDiffTotal += selisihOngkir
       }
     }
@@ -2127,6 +2127,9 @@ initShopeeDeductionColumns()
 
     const calcPrice = calculateRecommendedPrice(effectiveHppWithPacking, marketplaceFeeRatio, targetProfit)
     p.recommendedPrice = calcPrice !== null && isFinite(calcPrice) ? calcPrice : 0
+    // Harga Jual & Potongan per pcs (dibagi dengan Quantity agar konsisten untuk semua produk dengan qty > 1)
+    p.pricePerUnit = p.unitsSold > 0 ? p.grossRevenue / p.unitsSold : 0
+    p.deductionPerUnit = p.unitsSold > 0 ? (p.grossRevenue - p.settlementAmount) / p.unitsSold : 0
     return p
   })
 
@@ -2249,6 +2252,7 @@ initShopeeDeductionColumns()
     // memotong Laba Bersih Toko. Baris isCancelled tidak berkontribusi apa pun.
     totalReturnLoss: isFinite(totalRefundCosts) ? totalRefundCosts : 0,
     shippingDifferenceTotal: summaryShippingDiffTotal,
+    shippingDifferenceItems: shippingDifferenceItems,
     globalDeductions: isFinite(globalDeductions) ? globalDeductions : 0,
     returnedOrders: returnedOrders,
     claims: claims,
@@ -3091,7 +3095,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   if (!rows || rows.length === 0) {
     return { headers: [], records: [], mapping: {} }
   }
-  const products = {}, claims = [], returnedOrders = []
+  const products = {}, claims = [], shippingDifferenceItems = [], returnedOrders = []
   let deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, totalLogisticsAdjustment = 0, totalShippingDifference = 0, totalReturnedSettlement = 0
   if (typeof deductionBreakdownMap === 'undefined') {
@@ -3132,13 +3136,16 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
         const adjOrderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
         const adjPn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
         const adjSku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
-        claims.push({
+        const diffItem = {
           orderId: adjOrderId || 'Logistics adjustment',
           product: adjPn || 'Penyesuaian Ongkir',
           sku: adjSku || '-',
           difference: Math.abs(adjSettlement),
+          shippingDiffSource: 'Logistics Adjustment',
           type: 'logistics_adjustment'
-        })
+        }
+        claims.push(diffItem)
+        shippingDifferenceItems.push(diffItem)
       }
       continue
     }
@@ -3147,13 +3154,16 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       totalLogisticsAdjustment += ss
       deductionBreakdownMap['logisticsAdjustment'].amount += Math.abs(ss)
       totalShippingDifference += Math.abs(ss)
-      claims.push({
+      const diffItem = {
         orderId: orderId || 'Logistics adjustment',
         product: pn || 'Penyesuaian Ongkir',
         sku: sku || '-',
         difference: Math.abs(ss),
+        shippingDiffSource: 'Logistics Adjustment (fallback)',
         type: 'logistics_adjustment_fallback'
-      })
+      }
+      claims.push(diffItem)
+      shippingDifferenceItems.push(diffItem)
       continue
     }
 
@@ -3196,18 +3206,22 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       else if (nh === 'actual shipping fee' || nh === 'actual shipping cost' || nh === 'ongkir aktual' || nh === 'ongkir aktual ekspedisi' || nh === 'ongkir ekspedisi' || nh === 'ongkir kurir' || nh === 'ongkir sesungguhnya' || nh === 'biaya kirim aktual' || nh === 'ongkos kirim dibebankan ke penjual' || nh === 'ongkir ditanggung penjual' || nh === 'seller shipping fee' || nh === 'shipping fee paid by seller' || nh === 'courier shipping fee' || nh === 'est shipping fee') actualShippingFee = val
     }
 
-    const totalShippingReceived = customerShippingFee + platformShippingFeeDiscount + sellerShippingFeeDiscount
-    const shippingBurden = Math.max(0, Math.abs(actualShippingFee) - totalShippingReceived)
-    if (shippingBurden !== 0) {
+    // Universal rule: net shipping burden when sum of all 4 components < 0 (seller bears cost)
+    const netShipping = customerShippingFee + actualShippingFee + platformShippingFeeDiscount + sellerShippingFeeDiscount
+    const shippingBurden = netShipping < 0 ? Math.abs(netShipping) : 0
+    if (shippingBurden > 0) {
       totalShippingDifference += shippingBurden
       deductionBreakdownMap['shippingFee'].amount += shippingBurden
-      claims.push({
+      const diffItem = {
         orderId: orderId || '-',
         product: pn || '-',
         sku: sku || '-',
         difference: shippingBurden,
+        shippingDiffSource: 'Shipping Burden',
         type: 'shipping_burden'
-      })
+      }
+      claims.push(diffItem)
+      shippingDifferenceItems.push(diffItem)
     }
 
     let totalRevenueCol = ''
@@ -3279,7 +3293,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   const netSettlementAfterAdjustment = Math.max(0, tsd + totalLogisticsAdjustment)
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 function parseTokopediaReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {

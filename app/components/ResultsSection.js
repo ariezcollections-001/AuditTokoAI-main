@@ -798,15 +798,26 @@ const totalHpp = summary?.totalHpp || 0
               </div>
             )}
 
-            {/* === RINCIAN SELISIH ONGKIR (BEBAN PENJUAL) — tepat di bawah Unduh File Perbaikan, di atas Laporan Sudah Terbuka === */}
-            {!isPriceTableZoomed && claims.some((c) => (c.difference || 0) > 0) && (
+            {/* === RINCIAN SELISIH ONGKIR (BEBAN PENJUAL) === */}
+            {!isPriceTableZoomed && (() => {
+              const sdi = Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : []
+              const cl = Array.isArray(claims) ? claims : []
+              const merged = [...sdi, ...cl].filter((item, idx, self) =>
+                idx === self.findIndex(i =>
+                  i.orderId === item.orderId &&
+                  i.product === item.product &&
+                  i.difference === item.difference
+                )
+              )
+              return merged.some((c) => (c.difference || 0) > 0)
+            })() && (
               <div className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
                 <div className="flex items-center gap-2 mb-3">
                   <Truck className="w-5 h-5 text-blue-600" />
                   <h4 className="font-bold text-blue-700">🔵 Rincian Selisih Ongkir (Beban Penjual)</h4>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
-                  Pesanan dengan selisih ongkir tersembunyi yang menjadi beban penjual.
+                  Semua baris file dengan selisih ongkir beban penjual (Order reguler + penyesuaian ongkir/berat).
                 </p>
                 <table className="w-full text-sm border border-blue-200">
                   <thead className="bg-blue-50">
@@ -818,13 +829,20 @@ const totalHpp = summary?.totalHpp || 0
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-blue-100">
-                    {/* Hanya pesanan dengan selisih ongkir beban penjual (selisihOngkir > 0) */}
-                    {claims
+                    {(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
+                      .concat(Array.isArray(claims) ? claims : [])
+                      .filter((item, idx, self) =>
+                        idx === self.findIndex(i =>
+                          i.orderId === item.orderId &&
+                          i.product === item.product &&
+                          i.difference === item.difference
+                        )
+                      )
                       .filter((c) => (c.difference || 0) > 0)
                       .map((c, idx) => (
-                        <tr key={`${c.orderId}-ongkir-${idx}`}>
-                          <td className="px-4 py-3 text-gray-900 font-medium">{c.orderId}</td>
-                          <td className="px-4 py-3 text-gray-600">{c.product}</td>
+                        <tr key={`${c.orderId || '-'}-ongkir-${idx}`}>
+                          <td className="px-4 py-3 text-gray-900 font-medium">{c.orderId || '-'}</td>
+                          <td className="px-4 py-3 text-gray-600">{c.product || '-'}</td>
                           <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
                           <td className="px-4 py-3 text-right text-blue-600 font-semibold">
                             {formatRupiah(c.difference)}
