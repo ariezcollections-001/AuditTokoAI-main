@@ -1258,8 +1258,9 @@ export default function Home() {
     const totalPacking = Number(s.totalPacking || 0)
     const adsCost = Number(s.totalAdCost || 0)
     const totalReturnLoss = Number(s.totalRefundCosts || s.biayaHangusRetur || 0)
-    // Laba bersih konsisten dengan tampilan layar: Dana Cair − HPP − Packing − Iklan − Biaya Hangus Retur
-    const netProfit = totalSettlement - totalHpp - totalPacking - adsCost - totalReturnLoss
+    // Laba bersih konsisten dengan tampilan layar: Dana Cair − HPP − Packing − Iklan
+    // (Retur sudah otomatis terpotong di dalam Total Dana Bersih Cair, jangan kurangi lagi)
+    const netProfit = totalSettlement - totalHpp - totalPacking - adsCost
     const netMarginPercent = totalSettlement > 0 ? (netProfit / totalSettlement) * 100 : 0
 
     const topProducts = (analysisResult.products || [])

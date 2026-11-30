@@ -269,8 +269,10 @@ const totalHpp = summary?.totalHpp || 0
       return acc + totalPackingProduk
     }, 0)
 
+    // Laba Bersih Sesungguhnya = Total Dana Bersih Cair - Total Modal Internal
+    // (Retur sudah otomatis terpotong di dalam Total Dana Bersih Cair, jangan kurangi lagi di sini)
     const labaBersih = isFinite(totalSettlement) && isFinite(totalHpp)
-      ? totalSettlement - totalHpp - totalPackingFromTable - adCostPeriod - (summary?.totalReturnLoss ?? summary?.totalRefundCosts ?? 0)
+      ? totalSettlement - totalHpp - totalPackingFromTable - adCostPeriod
       : 0
     const marginBersih =
       totalSettlement > 0 ? (labaBersih / totalSettlement) * 100 : 0
@@ -511,7 +513,7 @@ const totalHpp = summary?.totalHpp || 0
                 </p>
                 <ul className="text-sm text-slate-300 space-y-1.5 list-disc list-inside text-left max-w-xs mx-auto">
                   <li>
-                    Ringkasan Laba Bersih Toko Sesungguhnya (Setelah dikurangi HPP, Packing, Iklan &amp; Retur)
+                    Ringkasan Laba Bersih Toko Sesungguhnya (Setelah dikurangi HPP, Packing &amp; Iklan — Retur sudah terpotong otomatis di Dana Cair)
                   </li>
                   <li>
                     Bedah Profit &amp; Margin per Produk (Identifikasi produk Rugi, Margin Tipis, &amp; Sehat)
@@ -618,9 +620,9 @@ const totalHpp = summary?.totalHpp || 0
               <p className="text-[10px] text-emerald-100">HPP + Biaya Packing + Biaya Iklan</p>
             </div>
             <div>
-              <p className="text-emerald-200 text-xs">− Biaya Hangus Akibat Retur</p>
+              <p className="text-emerald-200 text-xs">Info: Biaya Hangus Akibat Retur</p>
               <p className="text-sm font-bold text-red-200">{formatRupiah(summary?.totalRefundCosts ?? 0)}</p>
-              <p className="text-[10px] text-emerald-100">Admin + Ongkir pesanan retur</p>
+              <p className="text-[10px] text-emerald-100">Sudah terpotong otomatis di Dana Bersih Cair</p>
             </div>
             <div>
               <p className="text-emerald-200 text-xs">Info Audit: Selisih Ongkir (Beban Penjual)</p>
@@ -630,7 +632,7 @@ const totalHpp = summary?.totalHpp || 0
             <div>
               <p className="text-emerald-200 text-xs">= Laba Bersih Sesungguhnya</p>
               <p className="text-sm font-bold">{formatRupiah(computed?.labaBersih ?? 0)}</p>
-              <p className="text-[10px] text-emerald-100">Dana Cair − Total Modal Internal – Retur</p>
+              <p className="text-[10px] text-emerald-100">Dana Cair − Total Modal Internal</p>
             </div>
           </div>
           {(summary?.globalDeductions ?? 0) !== 0 && (

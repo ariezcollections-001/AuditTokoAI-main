@@ -108,7 +108,8 @@ function HppInputTable({
                     const hppValue = Number(p.hpp) || 0
                     const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
                     const totalPackingProduk = packingCostVal * units
-                    const oldPrice = p.productPrice > 0 ? p.productPrice : avgPrice
+                    // Konsistensi per pcs: Jual dan Potongan juga dibagi dengan Quantity (TERJUAL)
+                    const oldPrice = p.productPrice > 0 ? p.productPrice / units : avgPrice
                     const netPerUnit = p.settlementAmount > 0 ? p.settlementAmount / units : 0
                     const deductionPerUnit = oldPrice - netPerUnit
                     const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
@@ -264,8 +265,9 @@ function HppInputTable({
       // Selalu hitung packing per pcs (Biaya Packing / Pcs × jumlah produk terjual)
       const totalPackingProduk = packingCostVal * units
 
-      // Rincian Harga Jual & Dana Cair per pcs (enhancement 1)
-      const oldPrice = p.productPrice > 0 ? p.productPrice : avgPrice
+      // Rincian Harga Jual & Dana Cair per pcs (konsistensi Quantity > 1)
+      // Jual dan Potongan juga dibagi dengan Quantity (TERJUAL), bukan hanya Cair
+      const oldPrice = p.productPrice > 0 ? p.productPrice / units : avgPrice
       const netPerUnit = p.settlementAmount > 0 ? p.settlementAmount / units : 0
       const deductionPerUnit = oldPrice - netPerUnit
 

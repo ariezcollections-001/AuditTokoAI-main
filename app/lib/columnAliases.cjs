@@ -198,6 +198,8 @@ _add('settlementAmount', [
   'release amount', 'payout amount', 'net payout', 'remittance', 'net remittance',
   'seller payout', 'final settlement', 'transfer amount', 'net settlement amount',
   'total payout amount', 'pendapatan marketplace', 'pendapatan toko',
+  // Alias bahasa Indonesia TikTok Shop (Dana Cair / Penyelesaian)
+  'total jumlah penyelesaian', 'jumlah penyelesaian',
   'penghasilan toko', 'total dana diterima', 'jumlah dana', 'dana remit',
   'dana remit seller', 'total remit', 'pencairan dana', 'uang masuk',
   'transfer ke rekening', 'saldo akhir', 'pendapatan akhir', 'pendapatan bersih',
@@ -213,6 +215,8 @@ _add('shippingBuyer', [
   'ongkir dibayar pembeli', 'ongkir pembeli', 'biaya kirim dibayar pembeli',
   'ongkos kirim pembeli', 'customer shipping fee', 'buyer shipping fee',
   'shipping fee paid by buyer', 'shipping paid by customer', 'pendapatan ongkir',
+  // Alias bahasa Indonesia TikTok Shop (Customer Shipping Fee)
+  'biaya pengiriman pembeli',
   // Alias TikTok Shop (Customer Shipping Fee)
   'customer shipping fee'
 ])
@@ -224,8 +228,30 @@ _add('shippingActual', [
   'ongkir ditanggung penjual', 'actual shipping fee', 'seller shipping fee',
   'shipping fee paid by seller', 'courier shipping fee', 'est shipping fee',
   'ongkir yang diteruskan oleh shopee ke jasa kirim', 'ongkir diteruskan',
+  // Alias bahasa Indonesia TikTok Shop (Actual Shipping Fee)
+  'biaya pengiriman atual', 'biaya pengiriman aktual',
   // Alias TikTok Shop (Actual Shipping Fee)
   'actual shipping fee'
+])
+
+// --- platform shipping fee discount (Diskon Ongkir Platform) ---
+_add('platformShippingFeeDiscount', [
+  'platform shipping fee discount', 'diskon ongkir platform', 'potongan ongkir platform',
+  'platform shipping discount', 'ongkir platform diskon', 'biaya ongkir platform diskon',
+  'platform fee shipping discount', 'shipping fee discount platform',
+  // Alias bahasa Indonesia TikTok Shop (Platform Shipping Fee Discount)
+  'diskon biaya pengiriman platform',
+  // Alias TikTok Shop
+  'platform shipping fee discount'
+])
+
+// --- seller shipping fee discount (Diskon Ongkir Penjual) ---
+_add('sellerShippingFeeDiscount', [
+  'seller shipping fee discount', 'diskon ongkir penjual', 'potongan ongkir penjual',
+  'seller shipping discount', 'ongkir penjual diskon', 'biaya ongkir penjual diskon',
+  'seller fee shipping discount', 'shipping fee discount seller',
+  // Alias TikTok Shop
+  'seller shipping fee discount'
 ])
 
 // --- shippingDeduction (Potongan Ongkir / Subsidi Ongkir Platform) ---
@@ -241,7 +267,9 @@ _add('shippingDeduction', [
 // --- returnShippingFee (Biaya Retur / Pengiriman Retur) ---
 _add('returnShippingFee', [
   'return shipping fee', 'biaya retur', 'ongkir retur', 'biaya pengiriman retur',
-  'ongkos kirim retur', 'shipping return fee', 'return shipment fee'
+  'ongkos kirim retur', 'shipping return fee', 'return shipment fee',
+  // Alias bahasa Indonesia TikTok Shop (Return Shipping Fee)
+  'biaya pengiriman pengembalian',
 ])
 
 // --- refundAmount (Nominal Refund / Pengembalian) ---
