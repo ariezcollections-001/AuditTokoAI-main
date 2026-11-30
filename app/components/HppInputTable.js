@@ -75,7 +75,7 @@ function HppInputTable({
               {totalAllUnits > 0 && (
                 <div className="px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg">
                   <p className="text-sm font-semibold text-blue-800 leading-tight">
-                    Total Barang: {totalUnitsSuccess + returnedOrders.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)} pcs ({totalUnitsSuccess} Sukses • {returnedOrders.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)} Retur)
+                    Total Barang: {totalUnitsSuccess + returnedOrders.reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0)} pcs ({totalUnitsSuccess} Sukses • {returnedOrders.reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0)} Retur)
                   </p>
                 </div>
               )}
@@ -109,9 +109,9 @@ function HppInputTable({
                     const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
                     const totalPackingProduk = packingCostVal * units
                     // Harga Jual per pcs = totalRevenue / units, konsisten untuk semua produk dengan qty > 1
-                    const oldPrice = units > 0 ? p.grossRevenue / units : 0
-                    const netPerUnit = p.settlementAmount > 0 ? p.settlementAmount / units : 0
-                    const deductionPerUnit = oldPrice - netPerUnit
+                    const oldPrice = Math.round(units > 0 ? p.grossRevenue / units : 0)
+                    const netPerUnit = Math.round(units > 0 ? p.settlementAmount / units : 0)
+                    const deductionPerUnit = Math.round(units > 0 ? (p.grossRevenue - p.settlementAmount) / units : 0)
                     const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
                     const marginPercent = p.settlementAmount > 0 ? (netProfitProduk / p.settlementAmount) * 100 : 0
                     let statusBaru, statusColor
@@ -238,7 +238,7 @@ function HppInputTable({
           {totalAllUnits > 0 && (
             <div className="px-6 py-3 bg-blue-50 border border-blue-200 rounded-lg">
               <p className="text-sm font-semibold text-blue-800">
-                Total Barang di File Laporan: {totalUnitsSuccess + returnedOrders.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)} pcs ({totalUnitsSuccess} pcs Sukses Terjual • {returnedOrders.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)} pcs Retur)
+                Total Barang di File Laporan: {totalUnitsSuccess + returnedOrders.reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0)} pcs ({totalUnitsSuccess} pcs Sukses Terjual • {returnedOrders.reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0)} pcs Retur)
               </p>
             </div>
           )}
@@ -266,9 +266,9 @@ function HppInputTable({
       const totalPackingProduk = packingCostVal * units
 
       // Harga Jual per pcs = totalRevenue / units, konsisten untuk semua produk dengan qty > 1
-      const oldPrice = units > 0 ? p.grossRevenue / units : 0
-      const netPerUnit = p.settlementAmount > 0 ? p.settlementAmount / units : 0
-      const deductionPerUnit = oldPrice - netPerUnit
+      const oldPrice = Math.round(units > 0 ? p.grossRevenue / units : 0)
+      const netPerUnit = Math.round(units > 0 ? p.settlementAmount / units : 0)
+      const deductionPerUnit = Math.round(units > 0 ? (p.grossRevenue - p.settlementAmount) / units : 0)
 
               // Sama persis dengan ProfitLeakTable: netProfit = settlement - (hpp * units + totalPacking)
               const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
@@ -415,10 +415,10 @@ function HppInputTable({
                     <td className="px-6 py-3 text-left text-xs text-gray-700 truncate max-w-[200px]">
                       {r.productName}{r.sku && r.sku !== '-' ? ` (${r.sku})` : ''}
                     </td>
-                    <td className="px-6 py-3 text-right text-xs text-gray-700">{r.qty}</td>
+                    <td className="px-6 py-3 text-right text-xs text-gray-700">{Number(r.quantity || r.qty || 1)}</td>
                     <td className="px-6 py-3 text-right text-xs text-gray-700">{formatRupiah(r.productPrice)}</td>
                     <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">-{formatRupiah(Math.abs(r.refundAmount || 0))}</td>
-                    <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">-{formatRupiah(r.lostFeeAmount)}</td>
+                    <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">-{formatRupiah(Number(r.returnCost || r.lostFeeAmount || 0))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -426,14 +426,14 @@ function HppInputTable({
                 <tr>
                   <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan="2">Total Retur</td>
                   <td className="px-6 py-3 text-right text-xs font-semibold text-gray-700">
-                    {returnedOrders.reduce((acc, r) => acc + r.qty, 0)}
+                    {returnedOrders.reduce((acc, r) => acc + Number(r.quantity || r.qty || 1), 0)}
                   </td>
                   <td className="px-6 py-3 text-right text-xs text-gray-500"></td>
                   <td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
                     -{formatRupiah(Math.abs(returnedOrders.reduce((acc, r) => acc + (r.refundAmount || 0), 0)))}
                   </td>
                   <td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
-                    -{formatRupiah(returnedOrders.reduce((acc, r) => acc + r.lostFeeAmount, 0))}
+                    -{formatRupiah(returnedOrders.reduce((acc, r) => acc + Number(r.returnCost || r.lostFeeAmount || 0), 0))}
                   </td>
                 </tr>
               </tfoot>

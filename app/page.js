@@ -1066,15 +1066,19 @@ export default function Home() {
       setUnlocked(true)
 
       // Re-run analisis dengan HPP baru jika sudah ada data penjualan
+      // Gunakan dispatchParseReport (bukan calculateAnalysis) agar parser
+      // spesifik marketplace (termasuk nativeParseTikTok untuk logistik adjustment)
+      // tetap digunakan saat perhitungan ulang.
       if (fileData?.records && fileData?.headers) {
         const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-        const result = calculateAnalysis(
+        const result = dispatchParseReport(
           fileData.records,
           mapping,
+          fileData.headers,
           normalized,
-          marketplace,
           targetProfit,
           packingCost,
+          packingCostPerProduct,
           adCost
         )
         setAnalysisResult(normalizeAnalysisResult(result))
@@ -1102,13 +1106,14 @@ export default function Home() {
         }
         if (fileData?.records && fileData?.headers) {
           const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-          const result = calculateAnalysis(
+          const result = dispatchParseReport(
             fileData.records,
             mapping,
+            fileData.headers,
             next,
-            marketplace,
             targetProfit,
             packingCost,
+            packingCostPerProduct,
             adCost
           )
           setAnalysisResult(normalizeAnalysisResult(result))
@@ -1126,13 +1131,14 @@ export default function Home() {
       // Re-run analisis dengan HPP baru jika sudah ada data penjualan
       if (fileData?.records && fileData?.headers) {
         const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-        const result = calculateAnalysis(
+        const result = dispatchParseReport(
           fileData.records,
           mapping,
+          fileData.headers,
           next,
-          marketplace,
           targetProfit,
           packingCost,
+          packingCostPerProduct,
           adCost
         )
         setAnalysisResult(normalizeAnalysisResult(result))
@@ -1193,11 +1199,11 @@ export default function Home() {
     // Re-run analisis jika sudah ada data penjualan
     if (fileData?.records && fileData?.headers) {
       const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-      const result = calculateAnalysis(
+      const result = dispatchParseReport(
         fileData.records,
         mapping,
+        fileData.headers,
         nextHpp,
-        marketplace,
         targetProfit,
         nextPackingCost,
         nextAdCost,
@@ -1214,11 +1220,11 @@ export default function Home() {
   useEffect(() => {
     if (!fileData?.records || !fileData?.headers) return
     const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-    const result = calculateAnalysis(
+    const result = dispatchParseReport(
       fileData.records,
       mapping,
+      fileData.headers,
       hppInputs,
-      marketplace,
       targetProfit,
       packingCost,
       packingCostPerProduct,
