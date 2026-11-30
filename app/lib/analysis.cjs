@@ -3185,7 +3185,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   }
   const products = {}, claims = [], returnedOrders = []
   let deductionBreakdownMap = {}
-  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, totalLogisticsAdjustment = 0
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, totalLogisticsAdjustment = 0, totalShippingDifference = 0
   // Initialize deductionBreakdownMap to ensure forEach works
   if (typeof deductionBreakdownMap === 'undefined') {
     deductionBreakdownMap = {}
@@ -3208,22 +3208,30 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     let typeValue = ''
     if (mapping.transactionType && row[mapping.transactionType] !== undefined) typeValue = String(row[mapping.transactionType]).trim()
     const isLogisticsAdjustment = /adjustment|logistics/i.test(typeValue)
+    const isOrderType = typeValue === '' || /order/i.test(typeValue)
     const qty = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 0)
-    if (isLogisticsAdjustment || qty <= 0) {
-      const adjSettlement = Math.abs(parseNumberUniversal(mapping.settlementAmount && row[mapping.settlementAmount] !== undefined ? row[mapping.settlementAmount] : 0))
-      if (adjSettlement > 0) { totalLogisticsAdjustment += adjSettlement; deductionBreakdownMap['logisticsAdjustment'].amount += adjSettlement }
+    // Handle Logistics Adjustment rows (penyesuaian ongkir) — nilai asli (biasanya negatif) mengurangi Total Dana Bersih Cair
+    if (isLogisticsAdjustment) {
+      const adjSettlement = parseNumberUniversal(mapping.settlementAmount && row[mapping.settlementAmount] !== undefined ? row[mapping.settlementAmount] : 0)
+      if (adjSettlement !== 0) {
+        totalLogisticsAdjustment += adjSettlement // akumulasi nilai asli (biasanya negatif)
+        deductionBreakdownMap['logisticsAdjustment'].amount += Math.abs(adjSettlement)
+        totalShippingDifference += Math.abs(adjSettlement) // juga beban ongkir penjual
+      }
       continue
     }
+    // Hanya proses baris dengan Type === 'Order' (atau tanpa kolom Type)
+    if (!isOrderType) continue
     const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
     const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
     const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
     const sq = qty > 0 ? qty : 1
     
-    // Deteksi kolom Total Revenue untuk Total Omzet Kotor (TikTok Shop)
+    // Deteksi kolom Total Revenue / Subtotal before discounts untuk Total Omzet Kotor (TikTok Shop)
     let totalRevenueCol = ''
     for (const h of Object.keys(row)) {
       const nh = normalizeHeader(h)
-      if (nh === 'total revenue') { totalRevenueCol = h; break }
+      if (nh === 'total revenue' || nh === 'subtotal before discounts') { totalRevenueCol = h; break }
     }
     
     let rowTotalRevenue = 0
@@ -3276,6 +3284,9 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       continue
     }
     
+    // Hanya Order dengan status Completed yang masuk ke Total Omzet Kotor dan Total Dana Bersih Cair
+    if (os !== 'completed') continue
+    
     totalUnitsSuccess += sq; totalOrders += 1
     const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
     if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
@@ -3283,8 +3294,29 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     p.orderId = orderId; p.orders += 1
     if (orderId) p.uniqueOrders.add(orderId)
     
-    // Gunakan Total Revenue sebagai Omzet Kotor (Completed orders only); Total revenue sudah bersih setelah diskon penjual
+    // Gunakan Total Revenue / Subtotal before discounts sebagai Omzet Kotor (Completed orders only)
     const rowRevenue = rowTotalRevenue > 0 ? rowTotalRevenue : gr
+    
+    // Hitung selisih ongkir penjual dari pesanan biasa:
+    // Customer shipping fee + Platform shipping fee discount + Seller shipping fee discount - Actual shipping fee
+    let customerShippingFee = 0
+    let platformShippingFeeDiscount = 0
+    let sellerShippingFeeDiscount = 0
+    let actualShippingFee = 0
+    for (const h of Object.keys(row)) {
+      const nh = normalizeHeader(h)
+      const val = parseNumberUniversal(row[h])
+      if (nh === 'customer shipping fee' || nh === 'shipping fee paid by customer') customerShippingFee = val
+      else if (nh === 'platform shipping fee discount') platformShippingFeeDiscount = val
+      else if (nh === 'seller shipping fee discount') sellerShippingFeeDiscount = val
+      else if (nh === 'actual shipping fee' || nh === 'actual shipping cost') actualShippingFee = val
+    }
+    const shippingDiff = customerShippingFee + platformShippingFeeDiscount + sellerShippingFeeDiscount - actualShippingFee
+    if (shippingDiff !== 0) {
+      totalShippingDifference += shippingDiff
+      deductionBreakdownMap['shippingFee'].amount += shippingDiff
+    }
+    
     // Potongan per unit: (rowRevenue - rowSettlement) / quantity agar Harga Jual - Potongan = Dana Cair/pcs konsisten untuk Quantity > 1
     const deductionPerUnit = sq > 0 ? (rowRevenue - ss) / sq : 0
     
@@ -3297,10 +3329,11 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const netSettlementAfterAdjustment = Math.max(0, tsd - totalLogisticsAdjustment)
+  // Total Dana Bersih Cair = settlement dari pesanan Completed + Logistics adjustment (nilai negatif mengurangi)
+  const netSettlementAfterAdjustment = Math.max(0, tsd + totalLogisticsAdjustment)
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalLogisticsAdjustment, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
