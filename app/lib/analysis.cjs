@@ -2543,7 +2543,14 @@ function generateMassUpdateExcel(
   const totalGrossDeduction = Number(summary?.totalGrossDeduction || 0)
   const settlementAmount = Number(summary?.settlementAmount || 0)
   const totalHpp = Number(summary?.totalHpp || 0)
-  const totalPackingAll = Number(summary?.totalPacking || 0)
+  // Hitung Total Biaya Packing langsung dari products (packingPerUnit × unitsSold per produk)
+  let totalPackingFromProducts = 0
+  for (const p of products) {
+    const units = Math.max(p.unitsSold || 0, 1)
+    const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
+    totalPackingFromProducts += packingCostVal * units
+  }
+  const totalPackingAll = Number(totalPackingFromProducts || summary?.totalPacking || 0)
   const totalAdCost = Number(adCostPeriod || 0)
   const totalRefundCosts = Number(summary?.totalRefundCosts || summary?.biayaHangusRetur || 0)
   const totalSelisihOngkir = Number(summary?.shippingDifferenceTotal || summary?.claimAmount || 0)
