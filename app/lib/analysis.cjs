@@ -2327,7 +2327,9 @@ function generateMassUpdateExcel(
   summary = {},
   adCostPeriod = 0,
   fileName = 'Laporan Audit Toko.xlsx',
-  marketplace = 'Marketplace'
+  marketplace = 'Marketplace',
+  returnedOrders = [],
+  shippingDifferenceItems = []
 ) {
   const HEADER_FILL = '1E3A8A'
   const HEADER_FONT = { sz: 11, color: { rgb: 'FFFFFF' }, bold: true }
@@ -2542,16 +2544,16 @@ function generateMassUpdateExcel(
   const settlementAmount = Number(summary?.settlementAmount || 0)
   const totalHpp = Number(summary?.totalHpp || 0)
   const totalPackingAll = Number(summary?.totalPacking || 0)
-  const totalAdCost = Number(summary?.totalAdCost || adCostPeriod || 0)
+  const totalAdCost = Number(adCostPeriod || 0)
   const totalRefundCosts = Number(summary?.totalRefundCosts || summary?.biayaHangusRetur || 0)
   const totalSelisihOngkir = Number(summary?.shippingDifferenceTotal || summary?.claimAmount || 0)
-  const returnedOrdersCount = Array.isArray(summary?.returnedOrders) ? summary.returnedOrders.length : 0
+  const returnedOrdersCount = Array.isArray(returnedOrders) ? returnedOrders.length : 0
   const totalUnitsSuccess = Number(summary?.totalUnitsSuccess || 0)
   const totalOrders = Number(summary?.totalOrders || 0)
   const targetProfitPct = Number(targetProfit || 0) * 100
 
   const totalPengeluaranInternal = totalHpp + totalPackingAll + totalAdCost
-  const labaBersih = settlementAmount - totalPengeluaranInternal - totalRefundCosts
+  const labaBersih = settlementAmount - totalPengeluaranInternal
   const marginLabaBersih = totalGross > 0 ? labaBersih / totalGross : 0
 
   // Proyeksi baru berdasarkan rekomendasi harga .900 (Sheet 1)
@@ -2712,8 +2714,8 @@ function generateMassUpdateExcel(
   addRow('Potensi Kenaikan Profit Tambahan (+Rp)', potensiKenaikanProfit, '"Rp"#,##0', LABEL_BOLD_FONT, VALUE_BOLD_FONT)
 
   // --- 6. RINCIAN PESANAN SELISIH ONGKIR & BIAYA RETUR ---
-  const claimsList = Array.isArray(summary?.claims) ? summary.claims : []
-  const returnedList = Array.isArray(summary?.returnedOrders) ? summary.returnedOrders : []
+  const claimsList = Array.isArray(shippingDifferenceItems) ? shippingDifferenceItems : []
+  const returnedList = Array.isArray(returnedOrders) ? returnedOrders : []
   const hasShippingOrReturnDetail = claimsList.length > 0 || returnedList.length > 0
 
   if (hasShippingOrReturnDetail) {
@@ -3392,13 +3394,13 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   tsd += totalReturnedSettlement
   const netSettlementAfterAdjustment = Math.max(0, tsd + totalLogisticsAdjustment)
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   // totalGrossDeduction = selisih Total Omzet Kotor − Total Dana Bersih Cair
   // (jaminan bahwa kartu "- Total Potongan Marketplace" selalu cocok dengan
   //  selisih omzet dan dana cair, tidak tergantung pada apakah semua kolom
   //  potongan tercapture di deductionBreakdownMap)
   const totalGrossDeductionVal = totalGross - netSettlementAfterAdjustment
-  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 function parseTokopediaReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
@@ -3448,11 +3450,11 @@ function parseGenericMarketplaceReport(rows, mapping, hppInputs, targetProfit, p
 function nativeOutput(summary, products, returnedOrders, claims, deductionBreakdown, detectedColumns, hasOrderIdColumn) {
   return { summary, products, lossProducts: products.filter(p => p.category === 'loss'), fakeStarProducts: products.filter(p => p.category === 'fakestar'), claims: claims || [], returnedOrders: returnedOrders || [], detectedColumns: detectedColumns || [], hasOrderIdColumn: hasOrderIdColumn ?? true }
 }
-function normalizeProduct(p, hppInputs, originalIndex) {
+function normalizeProduct(p, hppInputs, originalIndex, packingCostPerProduct = {}) {
   const us = p.unitsSold || 0, uss = p.unitsSoldSuccess || 0, usr = p.unitsSoldReturned || 0
   const gr = p.grossRevenue || 0, sa = p.settlementAmount || 0, sas = p.settlementAmountSuccess || 0
   const mf = p.marketplaceFees || 0, sc = p.shippingCost || 0, rf = p.refunds || 0, ec = p.extraCosts || 0
-  const hpp = p.hpp || 0, hppT = hpp * uss, pcv = p.packingCostPerUnit || 0, tp = pcv * uss
+  const hpp = p.hpp || 0, hppT = hpp * uss, pcv = Number(packingCostPerProduct[p.id] || p.packingCostPerUnit || 0), tp = pcv * uss
   const np = sas - hppT - tp, nm = sa > 0 ? (np / sa) * 100 : 0
   const cat = np < 0 ? 'loss' : (nm < 15 && uss >= 5 ? 'fakestar' : 'normal')
   return { id: p.id, name: p.name, sku: p.sku, orders: p.orders || 0, unitsSold: us, unitsSoldSuccess: uss, unitsSoldReturned: usr, grossRevenue: gr, settlementAmount: sa, settlementAmountSuccess: sas, marketplaceFees: mf, shippingCost: sc, refunds: rf, extraCosts: ec, hpp, hppTotal: hppT, hppAutoEstimate: 0, netProfit: isFinite(np) ? np : 0, netMargin: isFinite(nm) ? nm : 0, category: cat, recommendedPrice: 0, packingCostPerUnit: pcv, totalPackingProduk: tp, uniqueOrderCount: p.uniqueOrderCount || 0, originalColumns: p.originalColumns || {} }
@@ -3598,9 +3600,9 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   // Total Dana Bersih Cair = settlement dari pesanan Completed + Logistics adjustment + Returned (nilai negatif mengurangi)
   // totalRefundCosts sudah dihitung dari |ss| saat retur, JANGAN dikurangi lagi di labaBersih
   const netSettlementAfterAdjustment = Math.max(0, tsd + totalLogisticsAdjustment)
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
@@ -3658,9 +3660,9 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -3719,9 +3721,9 @@ function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCos
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -3783,9 +3785,9 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -3844,9 +3846,9 @@ function nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, 
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -3908,9 +3910,9 @@ function nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, 
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -3968,9 +3970,9 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
-  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
-  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 

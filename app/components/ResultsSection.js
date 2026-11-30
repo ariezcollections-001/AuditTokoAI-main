@@ -125,7 +125,9 @@ export default function ResultsSection({
       summary,
       adCostPeriod,
       fileName,
-      marketplace
+      marketplace,
+      returnedOrders,
+      summary?.shippingDifferenceItems
     )
     const blob = new Blob([buf], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

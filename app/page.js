@@ -1206,8 +1206,8 @@ export default function Home() {
         nextHpp,
         targetProfit,
         nextPackingCost,
-        nextAdCost,
-        nextPackingCostPerProduct
+        nextPackingCostPerProduct,
+        nextAdCost
       )
       setAnalysisResult(normalizeAnalysisResult(result))
     }
