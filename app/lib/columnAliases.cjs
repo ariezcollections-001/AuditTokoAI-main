@@ -86,7 +86,11 @@ _add('orderId', [
   'parent order id', 'package id', 'no. pesanan', 'nomer pesanan', 'orderid', 'invoice',
   'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia',
   'order id lazada', 'order id bukalapak', 'invoice no', 'order reference', 'referensi pesanan',
-  'id tagihan', 'nomor tagihan', 'total harga', 'harga total', 'grand total', 'total bayar'
+  'id tagihan', 'nomor tagihan', 'total harga', 'harga total', 'grand total', 'total bayar',
+  // Alias Blibli (Nomor Pesanan)
+  'nomor pesanan blibli',
+  // Alias Zalora (Order Number / No)
+  'order number zalora', 'order no zalora'
 ])
 
 // --- status (Status Pesanan / Order Status) ---
@@ -94,7 +98,21 @@ _add('status', [
   'status pesanan', 'status order', 'status transaksi', 'status settlement',
   'status penyelesaian', 'status pengiriman', 'status pembayaran', 'order status',
   'transaction status', 'settlement status', 'delivery status',
-  'keterangan pesanan', 'keterangan transaksi', 'kondisi pesanan', 'state', 'order state'
+  'keterangan pesanan', 'keterangan transaksi', 'kondisi pesanan', 'state', 'order state',
+  // Alias Blibli Status
+  'terkirim', 'delivered', 'settled', 'pengembalian', 'returned', 'dibatalkan', 'cancelled',
+  // Alias Zalora Status
+  'completed', 'canceled'
+])
+
+// --- feeKeywords (Kata kunci potongan/beban per marketplace) ---
+_add('feeKeywords', [
+  // Blibli fee keywords
+  'potongan komisi blibli', 'commission fee blibli', 'biaya layanan blibli',
+  'fulfillment fee blibli', 'subsidi ongkir blibli', 'shipping subsidy blibli',
+  // Zalora fee keywords
+  'commission zalora', 'payment fee zalora', 'shipping fee zalora',
+  'fulfillment fee zalora'
 ])
 
 // --- transactionType (Tipe Transaksi / Type) ---
@@ -109,7 +127,11 @@ _add('sku', [
   'kode item', 'kode artikel', 'item code', 'product code', 'article code',
   'merchant sku', 'shop sku', 'lazada sku', 'tiktok sku', 'shopee sku', 'barcode',
   'ean', 'upc', 'kode gudang', 'kodebarang', 'product sku', 'item sku', 'kode varian',
-  'variant sku', 'sku id', 'nomor sku', 'sku toko'
+  'variant sku', 'sku id', 'nomor sku', 'sku toko',
+  // Alias Blibli (Merchant SKU / Blibli SKU)
+  'merchant sku blibli', 'blibli sku',
+  // Alias Zalora (Seller SKU / Zalora SKU)
+  'seller sku zalora', 'zalora sku'
 ])
 
 // --- productName (Nama Produk / Barang) ---
@@ -121,7 +143,11 @@ _add('productName', [
   'nama menu', 'nama paket', 'namaproduk', 'produk', 'item', 'barang',
   'nama item produk', 'nama barang terjual', 'sku produk', 'barang yang dijual',
   'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia',
-  'nama produk lazada', 'nama produk bukalapak', 'judul barang', 'produk tokopedia'
+  'nama produk lazada', 'nama produk bukalapak', 'judul barang', 'produk tokopedia',
+  // Alias Blibli (Nama Produk)
+  'nama produk blibli',
+  // Alias Zalora (Item Name / Product Name)
+  'item name zalora'
 ])
 
 // --- quantity (Kuantitas / Jumlah Terjual) ---
@@ -131,7 +157,11 @@ _add('quantity', [
   'sold qty', 'quantity sold', 'order qty', 'item qty', 'banyaknya',
   'jumlah barang', 'jumlah produk', 'jumlah item', 'total unit', 'total qty',
   'pcs', 'jumlah pcs', 'jumlah unit', 'pcs terjual', 'jumlah order',
-  'jumlah pembelian', 'qty order', 'terjual'
+  'jumlah pembelian', 'qty order', 'terjual',
+  // Alias Blibli (Jumlah / Qty)
+  'jumlah blibli', 'qty blibli',
+  // Alias Zalora (Quantity / Qty)
+  'quantity zalora', 'qty zalora'
 ])
 
 // --- productPrice / grossSales (Omzet Kotor / Harga Produk) ---
@@ -149,7 +179,11 @@ _add('productPrice', [
   'harga jual produk', 'harga jual satuan', 'harga unit', 'harga barang',
   'harga jual barang', 'harga bayar', 'harga pembeli', 'harga penjualan',
   'harga jual satuan produk', 'harga produkn', 'harga asli', 'total harga barang',
-  'total harga jual', 'total belanja'
+  'total harga jual', 'total belanja',
+  // Alias Blibli (Harga Jual / Gross Sales / Total Harga Jual)
+  'harga jual blibli', 'gross sales blibli', 'total harga jual blibli',
+  // Alias Zalora (Unit Price / Paid Price / Item Price)
+  'unit price zalora', 'paid price zalora', 'item price zalora'
 ])
 
 // --- settlementAmount (Dana Bersih Cair / Penghasilan) ---
@@ -167,7 +201,11 @@ _add('settlementAmount', [
   'penghasilan toko', 'total dana diterima', 'jumlah dana', 'dana remit',
   'dana remit seller', 'total remit', 'pencairan dana', 'uang masuk',
   'transfer ke rekening', 'saldo akhir', 'pendapatan akhir', 'pendapatan bersih',
-  'pendapatan netto', 'estimated total income', 'est total income', 'total income'
+  'pendapatan netto', 'estimated total income', 'est total income', 'total income',
+  // Alias Blibli (Dana Diterima / Net Settlement / Total Diterima)
+  'dana diterima blibli', 'net settlement blibli', 'total diterima blibli',
+  // Alias Zalora (Payout Amount / Net Payout / Settlement Amount)
+  'payout amount zalora', 'net payout zalora', 'settlement amount zalora'
 ])
 
 // --- shippingBuyer (Ongkir dibayar pembeli) ---
@@ -424,6 +462,129 @@ function isFallbackSummaryOrTotalHeader(header) {
   return FALLBACK_SUMMARY_TOTAL_KEYWORDS.some(kw => h.includes(kw))
 }
 
+// ---------- 9. Adaptive Fuzzy Matcher - 3 Lapis Pencocokan Kolom ----------
+
+/**
+ * Fungsi pencari kolom fleksibel dengan 3 lapis pencocokan:
+ *   Lapis 1 (Exact/Alias Match): Kamus penamaan resmi & variasi bahasa Indonesia/Inggris.
+ *   Lapis 2 (Keyword & Regex Pattern Match): Deteksi otomatis variasi nama kolom baru
+ *   berdasarkan akar kata kunci fungsi kolom (contoh: "Biaya Layanan Xtra 2026").
+ *   Lapis 3 (Blacklist Ketat): Blokir kolom non-finansial (tanggal, waktu, ID, resi,
+ *   kode, status, variasi, tipe transaksi) agar tidak pernah terbaca sebagai Rupiah.
+ *
+ * @param {string[]} headers - Daftar nama kolom asli dari file Excel/CSV.
+ * @param {string[]} exactAliases - Daftar alias resmi untuk kolom target.
+ * @param {string[]} keywordPatterns - Kata kunci/fungsi kolom untuk deteksi lapis 2.
+ * @param {string[]} excludePatterns - Kata kunci yang harus dihindari (blacklist).
+ * @returns {{ column: string|null, score: number, layer: number }} Hasil pencocokan terbaik.
+ */
+function findBestColumn(headers, exactAliases = [], keywordPatterns = [], excludePatterns = []) {
+  if (!headers || !Array.isArray(headers) || headers.length === 0) {
+    return { column: null, score: 0, layer: 0 }
+  }
+
+  const excludeLower = excludePatterns.map(p => String(p).toLowerCase())
+  const normHeaders = headers.map(h => normalizeHeaderDeep(String(h)))
+
+  // ============================================================================
+  // LAPIS 1: Exact/Alias Match
+  // ============================================================================
+  let best = { column: null, score: 0, layer: 1 }
+
+  for (const alias of exactAliases) {
+    const normAlias = normalizeHeader(alias)
+    for (let i = 0; i < headers.length; i++) {
+      const nh = normHeaders[i]
+      // Cegah kolom yang terindikasi non-finansial
+      if (excludeLower.some(kw => nh.cleanFull.includes(kw) || nh.cleanBase.includes(kw))) continue
+      if (isNonFinancialColumn(nh.original)) continue
+
+      let score = scoreMatch(nh.cleanFull, normAlias)
+      const scoreBase = scoreMatch(nh.cleanBase, normAlias)
+      if (scoreBase > score) score = scoreBase
+
+      if (score > best.score) {
+        best = { column: headers[i], score, layer: 1 }
+      }
+    }
+  }
+
+  if (best.score >= 90) return best
+
+  // ============================================================================
+  // LAPIS 2: Keyword & Regex Pattern Match
+  // ============================================================================
+  for (const kw of keywordPatterns) {
+    const normKw = normalizeHeader(kw)
+    for (let i = 0; i < headers.length; i++) {
+      const nh = normHeaders[i]
+      if (excludeLower.some(k => nh.cleanFull.includes(k) || nh.cleanBase.includes(k))) continue
+      if (isNonFinancialColumn(nh.original)) continue
+
+      let score = 0
+      if (nh.cleanFull.includes(normKw) || nh.cleanBase.includes(normKw)) {
+        score = 75 // Keyword match kuat
+      } else {
+        // Partial word overlap
+        const hWords = nh.cleanFull.split(' ').filter(Boolean)
+        const kWords = normKw.split(' ').filter(Boolean)
+        const overlap = hWords.filter(w => kWords.includes(w)).length
+        if (overlap > 0) score = 55 + overlap * 4
+      }
+
+      if (score > best.score) {
+        best = { column: headers[i], score, layer: 2 }
+      }
+    }
+  }
+
+  if (best.score >= 60) return best
+
+  // ============================================================================
+  // LAPIS 3: Blacklist Ketat - Pastikan tidak ada kolom non-finansial yang lolos
+  // ============================================================================
+  // Jika best column masih ada, verifikasi ulang terhadap blacklist
+  if (best.column) {
+    const bh = normalizeHeaderDeep(best.column)
+    const isBlacklisted = excludeLower.some(kw =>
+      bh.cleanFull.includes(kw) || bh.cleanBase.includes(kw)
+    ) || isNonFinancialColumn(bh.original)
+
+    if (isBlacklisted) {
+      return { column: null, score: 0, layer: 3 }
+    }
+  }
+
+  return best
+}
+
+/**
+ * Deteksi apakah baris adalah baris ringkasan (Total / Grand Total / Summary)
+ * yang harus menghentikan loop pembacaan data.
+ */
+function isSummaryRow(row) {
+  if (!row || !Array.isArray(row)) return false
+  const firstCell = String(row[0] || '').trim().toUpperCase()
+  return /^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN|^TOTAL OMZET|^TOTAL PENDAPATAN/i.test(firstCell)
+}
+
+/**
+ * Klasifikasi status pesanan berdasarkan teks status.
+ * Mengembalikan: 'cancelled' | 'returned' | 'completed' | 'valid' | 'unknown'
+ */
+function classifyOrderStatusNative(statusStr) {
+  if (!statusStr) return 'unknown'
+  const s = String(statusStr).toLowerCase().trim()
+  const cancelledWords = ['batal', 'dibatalkan', 'cancel', 'cancelled', 'canceled', 'void', 'failed', 'gagal', 'expired']
+  const returnedWords = ['retur', 'return', 'returned', 'pengembalian', 'refund', 'refunded', 'dikembalikan', 'komplain', 'dispute']
+  const completedWords = ['completed', 'selesai', 'terkirim', 'delivered', 'settled', 'selesai diproses']
+
+  if (cancelledWords.some(w => s.includes(w))) return 'cancelled'
+  if (returnedWords.some(w => s.includes(w))) return 'returned'
+  if (completedWords.some(w => s.includes(w))) return 'completed'
+  return 'valid'
+}
+
 module.exports = {
   PUNCTUATION_RE,
   normalizeHeader,
@@ -441,5 +602,8 @@ module.exports = {
   isMetadataHeader,
   FALLBACK_COST_PROMO_KEYWORDS,
   FALLBACK_SUMMARY_TOTAL_KEYWORDS,
-  isFallbackSummaryOrTotalHeader
+  isFallbackSummaryOrTotalHeader,
+  findBestColumn,
+  isSummaryRow,
+  classifyOrderStatusNative
 };

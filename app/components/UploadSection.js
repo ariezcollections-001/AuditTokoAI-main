@@ -140,7 +140,9 @@ export default function UploadSection({
     const file = e.target.files[0]
     if (!file) return
     // Reset nilai input setelah file terbaca agar onChange selalu terpicu
-    // meskipun pengguna memilih file yang sama atau membatalkan dialog sebelumnya.
+    // meskipun pengguna memilih file yang sama dengan sebelumnya. Tanpa reset
+    // ini, memilih file dengan nama yang sama tidak memicu onChange dan tampak
+    // seperti upload gagal di halaman beranda.
     e.target.value = ''
     setIsProcessing(true)
     setError(null)
@@ -189,6 +191,15 @@ export default function UploadSection({
       const parsed = await parseExcelFile(file)
       headers = parsed.headers
       records = parsed.records
+      
+      // Pastikan headers tidak undefined sebelum diproses
+      if (!headers || headers.length === 0) {
+        setError(NON_EXCEL_WARNING_MESSAGE)
+        setIsProcessing(false)
+        setFileName(null)
+        return
+      }
+      
       const { mapping, requiredColumnConfidence } = smartMapHeaders(headers, marketplace)
 
       // === Strict Confidence Check: kolom wajib (productPrice & settlementAmount) ===
@@ -247,6 +258,7 @@ export default function UploadSection({
         setManualMapping({})
         setShowManualMapping(true)
         setError(null)
+        setIsProcessing(false)
         return
       }
       setError(err.message || NON_EXCEL_WARNING_MESSAGE)

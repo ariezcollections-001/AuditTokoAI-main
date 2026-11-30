@@ -1,5 +1,5 @@
 ﻿const XLSX = require('xlsx-js-style')
-const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases, FALLBACK_COST_PROMO_KEYWORDS, FALLBACK_SUMMARY_TOTAL_KEYWORDS, isFallbackSummaryOrTotalHeader } = require('./columnAliases.cjs')
+const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases, FALLBACK_COST_PROMO_KEYWORDS, FALLBACK_SUMMARY_TOTAL_KEYWORDS, isFallbackSummaryOrTotalHeader, classifyOrderStatusNative } = require('./columnAliases.cjs')
 
 /* ============================================================================
    SMART HEADER MAPPER - Multi-marketplace column recognition
@@ -588,6 +588,55 @@ const BUKALAPAK_COLUMN_ALIASES = {
   voucher: ['voucher lapak']
 }
 
+function getBlibliColumnAliases() {
+  return {
+    orderId: ['nomor pesanan', 'order id', 'id pesanan', 'no order'],
+    productName: ['nama produk', 'product name', 'produk', 'item name'],
+    sku: ['merchant sku', 'blibli sku', 'sku', 'seller sku'],
+    settlementAmount: ['dana diterima', 'net settlement', 'total diterima', 'settlement amount', 'payout amount'],
+    shippingFee: ['ongkir', 'shipping fee', 'biaya kirim', 'fulfillment fee'],
+    platformCommission: ['potongan komisi', 'commission fee', 'biaya komisi', 'komisi'],
+    affiliateCommission: [],
+    refund: ['pengembalian', 'refund', 'retur', 'returned'],
+    productPrice: ['harga jual', 'gross sales', 'total harga jual', 'product price', 'price'],
+    quantity: ['jumlah', 'qty', 'quantity'],
+    buyerShipping: ['ongkir pembeli', 'buyer shipping'],
+    resi: ['resi', 'tracking number', 'awb'],
+    orderStatus: ['terkirim', 'delivered', 'settled', 'pengembalian', 'returned', 'dibatalkan', 'cancelled', 'status'],
+    shippingDeduction: ['subsidi ongkir', 'shipping subsidy', 'potongan ongkir'],
+    transactionFee: ['biaya transaksi', 'transaction fee'],
+    tax: ['pajak', 'tax'],
+    sellerDiscount: ['diskon penjual', 'seller discount'],
+    platformFee: ['biaya platform', 'platform fee'],
+  }
+}
+
+function getZaloraColumnAliases() {
+  return {
+    orderId: ['order number', 'order no', 'order id', 'nomor pesanan'],
+    productName: ['item name', 'product name', 'nama produk', 'produk'],
+    sku: ['seller sku', 'zalora sku', 'sku', 'merchant sku'],
+    settlementAmount: ['payout amount', 'net payout', 'settlement amount', 'total diterima', 'dana diterima'],
+    shippingFee: ['shipping fee', 'ongkir', 'fulfillment fee', 'biaya kirim'],
+    platformCommission: ['commission', 'komisi', 'biaya komisi', 'potongan komisi'],
+    affiliateCommission: [],
+    refund: ['returned', 'refund', 'pengembalian', 'retur'],
+    productPrice: ['unit price', 'paid price', 'item price', 'harga jual', 'price'],
+    quantity: ['quantity', 'qty', 'jumlah'],
+    buyerShipping: ['shipping fee paid by customer', 'ongkir pembeli', 'buyer shipping'],
+    resi: ['resi', 'tracking number', 'awb'],
+    orderStatus: ['delivered', 'completed', 'returned', 'canceled', 'cancelled', 'status'],
+    shippingDeduction: ['shipping fee deduction', 'potongan ongkir'],
+    transactionFee: ['payment fee', 'biaya transaksi', 'transaction fee'],
+    tax: ['pajak', 'tax'],
+    sellerDiscount: ['diskon penjual', 'seller discount'],
+    platformFee: ['biaya platform', 'platform fee'],
+  }
+}
+
+const BLIBLI_COLUMN_ALIASES = getBlibliColumnAliases()
+const ZALORA_COLUMN_ALIASES = getZaloraColumnAliases()
+
 const TIKTOK_COLUMN_ALIASES = getTikTokColumnAliases()
 const TOKOPEDIA_COLUMN_ALIASES = getTokopediaColumnAliases()
 const LAZADA_COLUMN_ALIASES = getLazadaColumnAliases()
@@ -598,6 +647,8 @@ const MARKETPLACE_ALIASES = {
   tokopedia: TOKOPEDIA_COLUMN_ALIASES,
   lazada: LAZADA_COLUMN_ALIASES,
   bukalapak: BUKALAPAK_COLUMN_ALIASES,
+  blibli: BLIBLI_COLUMN_ALIASES,
+  zalora: ZALORA_COLUMN_ALIASES,
 }
 
 // Marketplace-specific column header names for example file download and lookup
@@ -632,6 +683,16 @@ const MARKETPLACE_COLUMNS = {
     'Settlement Amount', 'Shipping Fee', 'Platform Commission',
     'Affiliate Commission', 'Refund', 'Product Price',
     'Buyer Shipping', 'Resi',
+  ],
+  blibli: [
+    'Order ID', 'Product Name', 'SKU', 'Quantity',
+    'Harga Jual', 'Potongan Komisi', 'Dana Diterima',
+    'Ongkir', 'Resi', 'Status',
+  ],
+  zalora: [
+    'Order Number', 'Item Name', 'SKU', 'Quantity',
+    'Unit Price', 'Commission', 'Payout Amount',
+    'Shipping Fee', 'Resi', 'Status',
   ],
 }
 
@@ -1676,17 +1737,11 @@ initShopeeDeductionColumns()
         const val = toNumber(row[actualCol] || 0)
         if (val !== 0) lostFeeAmount += Math.abs(val)
       })
-      // Akumulasi kolom potongan fallback untuk baris retur
-      fallbackDeductionColumns.forEach((dc) => {
-        const actualCol = dc.label
-        if (!allRowHeaders.includes(actualCol)) return
-        const val = toNumber(row[actualCol] || 0)
-        if (val !== 0) lostFeeAmount += Math.abs(val)
-      })
-      // Nominal settlement negatif = biaya hangus / kembali ongkir ditanggung penjual
-      if (safeSettlement < 0) {
-        lostFeeAmount += Math.abs(safeSettlement)
-      }
+      // Biaya Hangus Akibat Retur: HANYA dari Total settlement amount yang bernilai minus (absolut)
+      // Jangan menjumlahkan Return shipping fee, Actual shipping fee, atau Total fees
+      // karena nilainya sudah termasuk di dalam Total settlement amount
+      const returBeban = safeSettlement < 0 ? Math.abs(safeSettlement) : 0
+      totalRefundCosts += returBeban
       returnedOrders.push({
         orderId: orderId || '-',
         productName: productNameRaw,
@@ -1694,9 +1749,8 @@ initShopeeDeductionColumns()
         qty: safeQty,
         productPrice: safeProductPrice,
         refundAmount: safeRefund,
-        lostFeeAmount: lostFeeAmount,
+        lostFeeAmount: returBeban,
       })
-      totalRefundCosts += lostFeeAmount
       continue // Jangan masukkan baris retur ke tabel produk sukses
     }
 
@@ -2901,7 +2955,740 @@ function getMarketplaceColumnNames(marketplace = 'shopee') {
 }
 
 function getMarketplaceNames() {
-  return ['Shopee', 'TikTok Shop', 'Tokopedia', 'Lazada', 'Bukalapak']
+  return ['Shopee', 'TikTok Shop', 'Tokopedia', 'Lazada', 'Bukalapak', 'Blibli', 'Zalora']
+}
+
+/* ============================================================================
+   DETECT MARKETPLACE - Deteksi otomatis marketplace dari header file
+   ============================================================================ */
+
+/**
+ * Deteksi marketplace berdasarkan header file yang diunggah.
+ * Mengembalikan kode marketplace: 'shopee', 'tiktok', 'tokopedia', 'lazada',
+ * 'bukalapak', 'blibli', 'zalora', atau 'generic' (fallback).
+ *
+ * Deteksi dilakukan dengan mencocokkan nama kolom khas masing-masing marketplace
+ * terhadap header yang ditemukan, tanpa memerlukan langkah manual dari pengguna.
+ */
+function detectMarketplace(headers) {
+  if (!headers || !Array.isArray(headers) || headers.length === 0) return 'generic'
+
+  const normHeaders = headers.map(h => normalizeHeader(String(h)))
+
+  const scores = {
+    shopee: 0,
+    tiktok: 0,
+    tokopedia: 0,
+    lazada: 0,
+    bukalapak: 0,
+    blibli: 0,
+    zalora: 0,
+  }
+
+  const shopeeKeys = ['biaya gratis ongkir xtra', 'free shipping xtra', 'biaya layanan gratis ongkir xtra', 'ongkir dibayar pembeli', 'total penghasilan', 'no. pesanan', 'harga asli produk']
+  const tiktokKeys = ['order status', 'type', 'total revenue', 'total settlement amount', 'logistics adjustment', 'order adjustment id', 'seller discounts', 'platform shipping fee discount']
+  const tokopediaKeys = ['biaya layanan', 'bebas ongkir', 'pendapatan bersih', 'harga jual', 'no invoice', 'total dana diterima']
+  const lazadaKeys = ['item price credit', 'payment fee', 'shipping fee', 'order number', 'payout amount', 'seller sku lazada']
+  const bukalapakKeys = ['nilai transaksi', 'potongan komisi', 'dana diteruskan', 'kode transaksi', 'dana remit', 'id tagihan']
+  const blibliKeys = ['dana diterima', 'net settlement', 'potongan komisi', 'merchant sku', 'blibli sku', 'harga jual', 'subsidi ongkir']
+  const zaloraKeys = ['payout amount', 'net payout', 'commission', 'seller sku', 'zalora sku', 'unit price', 'paid price', 'item price']
+
+  const allKeyGroups = [
+    { marketplace: 'shopee', keys: shopeeKeys },
+    { marketplace: 'tiktok', keys: tiktokKeys },
+    { marketplace: 'tokopedia', keys: tokopediaKeys },
+    { marketplace: 'lazada', keys: lazadaKeys },
+    { marketplace: 'bukalapak', keys: bukalapakKeys },
+    { marketplace: 'blibli', keys: blibliKeys },
+    { marketplace: 'zalora', keys: zaloraKeys },
+  ]
+
+  for (const { marketplace, keys } of allKeyGroups) {
+    for (const key of keys) {
+      for (const nh of normHeaders) {
+        if (nh.includes(key) || key.includes(nh)) {
+          scores[marketplace]++
+        }
+      }
+    }
+  }
+
+  let bestMarketplace = 'generic'
+  let bestScore = 0
+  for (const [mp, score] of Object.entries(scores)) {
+    if (score > bestScore) {
+      bestScore = score
+      bestMarketplace = mp
+    }
+  }
+
+  return bestScore >= 2 ? bestMarketplace : 'generic'
+}
+
+/* ============================================================================
+   PARSE FUNCTIONS PER MARKETPLACE (7 jalur terisolasi + 1 fallback)
+   ============================================================================ */
+
+/**
+ * Jalur Shopee Seller Center - Pertahankan 100% logika Shopee yang sudah akurat
+ * termasuk Harga Produk, Total Penghasilan, Status Pesanan, pemisahan retur
+ * Ongkos Kirim Pengembalian Barang, dan blacklist kolom tanggal/waktu/ID.
+ */
+function parseShopeeReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur TikTok Shop Settlement Report dengan aturan terisolasi:
+ * • Prioritaskan kolom Order status (Completed, Returned/Refunded, Cancelled)
+ *   secara mutlak di atas Type, dan buang 100% baris Cancelled.
+ * • Alihkan baris Type === 'Logistics adjustment' atau Quantity <= 0 ke komponen
+ *   penyesuaian/selisih ongkir (bukan tabel produk).
+ * • Gunakan Total revenue pesanan Completed sebagai Total Omzet Kotor dan keluarkan
+ *   'seller discounts' serta 'platform shipping fee discount' dari deductionBreakdown.
+ * • Gunakan Total settlement amount pesanan Completed (dikurangi Logistics adjustment)
+ *   sebagai Total Dana Bersih Cair dan dasar pembagian potongan per produk agar
+ *   Quantity > 1 terhitung presisi.
+ * • Cegah perhitungan ganda pada baris retur: hitung beban retur hanya dari satu
+ *   kolom pasti (Return shipping fee jika ada, atau nilai minus Total settlement
+ *   amount jika kolom ongkir retur kosong).
+ */
+function parseTikTokReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur Tokopedia (Harga Jual, Biaya Layanan, Bebas Ongkir, Pendapatan Bersih).
+ */
+function parseTokopediaReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur Bukalapak (Nilai Transaksi, Potongan Komisi, Dana Diteruskan).
+ */
+function parseBukalapakReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur Lazada (Item Price Credit, Payment Fee, Shipping Fee, pengelompokan
+ * baris per Order Number).
+ */
+function parseLazadaReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur Blibli (Harga Jual / Gross Sales, Potongan Komisi, Dana Diterima /
+ * Net Settlement).
+ */
+function parseBlibliReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur Zalora (Unit Price / Paid Price, Commission, Payout Amount).
+ */
+function parseZaloraReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Jalur fallback universal untuk file Excel/CSV custom lainnya.
+ */
+function parseGenericMarketplaceReport(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  return nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+}
+
+/**
+ * Router utama: deteksi marketplace dari header lalu dispatch ke jalur terisolasi.
+ */
+function nativeOutput(summary, products, returnedOrders, claims, deductionBreakdown, detectedColumns, hasOrderIdColumn) {
+  return { summary, products, lossProducts: products.filter(p => p.category === 'loss'), fakeStarProducts: products.filter(p => p.category === 'fakestar'), claims: claims || [], returnedOrders: returnedOrders || [], detectedColumns: detectedColumns || [], hasOrderIdColumn: hasOrderIdColumn ?? true }
+}
+function normalizeProduct(p, hppInputs, originalIndex) {
+  const us = p.unitsSold || 0, uss = p.unitsSoldSuccess || 0, usr = p.unitsSoldReturned || 0
+  const gr = p.grossRevenue || 0, sa = p.settlementAmount || 0, sas = p.settlementAmountSuccess || 0
+  const mf = p.marketplaceFees || 0, sc = p.shippingCost || 0, rf = p.refunds || 0, ec = p.extraCosts || 0
+  const hpp = p.hpp || 0, hppT = hpp * uss, pcv = p.packingCostPerUnit || 0, tp = pcv * uss
+  const np = sas - hppT - tp, nm = sa > 0 ? (np / sa) * 100 : 0
+  const cat = np < 0 ? 'loss' : (nm < 15 && uss >= 5 ? 'fakestar' : 'normal')
+  return { id: p.id, name: p.name, sku: p.sku, orders: p.orders || 0, unitsSold: us, unitsSoldSuccess: uss, unitsSoldReturned: usr, grossRevenue: gr, settlementAmount: sa, settlementAmountSuccess: sas, marketplaceFees: mf, shippingCost: sc, refunds: rf, extraCosts: ec, hpp, hppTotal: hppT, hppAutoEstimate: 0, netProfit: isFinite(np) ? np : 0, netMargin: isFinite(nm) ? nm : 0, category: cat, recommendedPrice: 0, packingCostPerUnit: pcv, totalPackingProduk: tp, uniqueOrderCount: p.uniqueOrderCount || 0, originalColumns: p.originalColumns || {} }
+}
+
+function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const cols = ['platformFee','freeShippingXtra','serviceFee','promoFee','otherFee','tax','adminFee','transactionFee','shippingDifference']
+  const labels = {'shippingDifference':'Selisih Ongkir','freeShippingXtra':'Biaya Gratis Ongkir XTRA','serviceFee':'Biaya Layanan','promoFee':'Biaya Promosi','otherFee':'Biaya Lainnya','tax':'Pajak','adminFee':'Biaya Administrasi','transactionFee':'Biaya Transaksi','platformFee':'Biaya Platform'}
+  cols.forEach(k => { deductionBreakdownMap[k] = { label: labels[k] || k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}, settledOrderIds = new Set()
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  const orderProductCountMap = {}
+  for (const [oid, set] of Object.entries(orderProductCounts)) orderProductCountMap[oid] = set.size
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let sf = 0
+    if (mapping.shippingFee && row[mapping.shippingFee] !== undefined) sf = parseNumberUniversal(row[mapping.shippingFee])
+    let pc = 0
+    if (mapping.platformCommission && row[mapping.platformCommission] !== undefined) pc = parseNumberUniversal(row[mapping.platformCommission])
+    let fsx = 0
+    if (row['Biaya Layanan Gratis Ongkir XTRA'] !== undefined) fsx = parseNumberUniversal(row['Biaya Layanan Gratis Ongkir XTRA'])
+    else if (row['biaya gratis ongkir xtra'] !== undefined) fsx = parseNumberUniversal(row['biaya gratis ongkir xtra'])
+    let tf = 0
+    if (mapping.transactionFee && row[mapping.transactionFee] !== undefined) tf = parseNumberUniversal(row[mapping.transactionFee])
+    if (os === 'cancelled') continue
+    if (os === 'returned' || refund > 0) { totalUnitsReturned += sq; totalRefundCosts += refund; if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' }); continue }
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += pc + tf + fsx; p.shippingCost += sf; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  // Handle case where rows is undefined or empty
+  if (!rows || rows.length === 0) {
+    return { headers: [], records: [], mapping: {} }
+  }
+  const products = {}, claims = [], returnedOrders = []
+  let deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, totalLogisticsAdjustment = 0
+  // Initialize deductionBreakdownMap to ensure forEach works
+  if (typeof deductionBreakdownMap === 'undefined') {
+    deductionBreakdownMap = {}
+  }
+  ['commission','paymentFee','shippingFee','platformShippingFeeDiscount','logisticsAdjustment'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    let typeValue = ''
+    if (mapping.transactionType && row[mapping.transactionType] !== undefined) typeValue = String(row[mapping.transactionType]).trim()
+    const isLogisticsAdjustment = /adjustment|logistics/i.test(typeValue)
+    const qty = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 0)
+    if (isLogisticsAdjustment || qty <= 0) {
+      const adjSettlement = Math.abs(parseNumberUniversal(mapping.settlementAmount && row[mapping.settlementAmount] !== undefined ? row[mapping.settlementAmount] : 0))
+      if (adjSettlement > 0) { totalLogisticsAdjustment += adjSettlement; deductionBreakdownMap['logisticsAdjustment'].amount += adjSettlement }
+      continue
+    }
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = qty > 0 ? qty : 1
+    
+    // Deteksi kolom Total Revenue untuk Total Omzet Kotor (TikTok Shop)
+    let totalRevenueCol = ''
+    for (const h of Object.keys(row)) {
+      const nh = normalizeHeader(h)
+      if (nh === 'total revenue') { totalRevenueCol = h; break }
+    }
+    
+    let rowTotalRevenue = 0
+    if (totalRevenueCol && row[totalRevenueCol] !== undefined) rowTotalRevenue = parseNumberUniversal(row[totalRevenueCol])
+    
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    
+    let commission = 0
+    if (mapping.platformCommission && row[mapping.platformCommission] !== undefined) commission = parseNumberUniversal(row[mapping.platformCommission])
+    
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq
+      // Harga Produk retur: coba berbagai kolom agar tidak Rp 0
+      let returnProductPrice = 0
+      if (rowTotalRevenue > 0) returnProductPrice = rowTotalRevenue
+      else if (row['Subtotal after seller discounts'] !== undefined) returnProductPrice = Math.abs(parseNumberUniversal(row['Subtotal after seller discounts']))
+      else if (row['subtotal after seller discounts'] !== undefined) returnProductPrice = Math.abs(parseNumberUniversal(row['subtotal after seller discounts']))
+      else if (row['Refund subtotal after seller discounts'] !== undefined) returnProductPrice = Math.abs(parseNumberUniversal(row['Refund subtotal after seller discounts']))
+      else if (row['refund subtotal after seller discounts'] !== undefined) returnProductPrice = Math.abs(parseNumberUniversal(row['refund subtotal after seller discounts']))
+      else returnProductPrice = Math.abs(gr || 0)
+
+      // Nominal Refund: dari kolom refund mapping jika ada, selalu positif
+      let refundNominal = 0
+      if (mapping.refund && row[mapping.refund] !== undefined && parseNumberUniversal(row[mapping.refund]) !== 0) {
+        refundNominal = Math.abs(parseNumberUniversal(row[mapping.refund]))
+      }
+
+      // Biaya Hangus Akibat Retur: HANYA dari Total settlement amount yang bernilai minus (absolut)
+      // Jangan menggunakan Return shipping fee atau Actual shipping fee (nilainya sudah menyatu di Total settlement amount)
+      const returBeban = ss < 0 ? Math.abs(ss) : 0
+      totalRefundCosts += returBeban
+
+      if (orderId) returnedOrders.push({
+        orderId,
+        productName: pn,
+        sku,
+        quantity: sq,
+        refundAmount: refundNominal,
+        returnCost: returBeban,
+        status: 'returned',
+        productPrice: returnProductPrice
+      })
+      continue
+    }
+    
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    
+    // Gunakan Total Revenue sebagai Omzet Kotor (Completed orders only); Total revenue sudah bersih setelah diskon penjual
+    const rowRevenue = rowTotalRevenue > 0 ? rowTotalRevenue : gr
+    // Potongan per unit: (rowRevenue - rowSettlement) / quantity agar Harga Jual - Potongan = Dana Cair/pcs konsisten untuk Quantity > 1
+    const deductionPerUnit = sq > 0 ? (rowRevenue - ss) / sq : 0
+    
+    p.unitsSold += sq; p.grossRevenue += rowRevenue; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += commission; p.shippingCost += 0; p.refunds += refund
+    p.deductionPerUnit = deductionPerUnit
+    totalGross += rowRevenue; totalSettlement += ss
+    deductionBreakdownMap['commission'].amount += commission
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const netSettlementAfterAdjustment = Math.max(0, tsd - totalLogisticsAdjustment)
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalLogisticsAdjustment, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let biayaLayanan = 0
+    if (row['Biaya Layanan'] !== undefined) biayaLayanan = parseNumberUniversal(row['Biaya Layanan'])
+    let biayaBebasOngkir = 0
+    if (row['Biaya Bebas Ongkir'] !== undefined) biayaBebasOngkir = parseNumberUniversal(row['Biaya Bebas Ongkir'])
+    let potonganKomisi = 0
+    if (row['Potongan Komisi'] !== undefined) potonganKomisi = parseNumberUniversal(row['Potongan Komisi'])
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += biayaLayanan + potonganKomisi; p.shippingCost += biayaBebasOngkir; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+    deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
+    deductionBreakdownMap['biayaBebasOngkir'].amount += biayaBebasOngkir
+    deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  ['potonganKomisi','biayaLayanan','biayaAdmin'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let potonganKomisi = 0
+    if (row['Potongan Komisi'] !== undefined) potonganKomisi = parseNumberUniversal(row['Potongan Komisi'])
+    let biayaLayanan = 0
+    if (row['Biaya Layanan'] !== undefined) biayaLayanan = parseNumberUniversal(row['Biaya Layanan'])
+    let biayaAdmin = 0
+    if (row['Biaya Admin'] !== undefined) biayaAdmin = parseNumberUniversal(row['Biaya Admin'])
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += potonganKomisi + biayaLayanan + biayaAdmin; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+    deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
+    deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
+    deductionBreakdownMap['biayaAdmin'].amount += biayaAdmin
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  ['commissionFee','paymentFee','shippingFee'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderGroups = {}
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let itemPrice = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) itemPrice = parseNumberUniversal(row[mapping.productPrice])
+    let commissionFee = 0
+    if (row['Commission Fee'] !== undefined) commissionFee = parseNumberUniversal(row['Commission Fee'])
+    else if (row['commission fee'] !== undefined) commissionFee = parseNumberUniversal(row['commission fee'])
+    let paymentFee = 0
+    if (row['Payment Fee'] !== undefined) paymentFee = parseNumberUniversal(row['Payment Fee'])
+    else if (row['payment fee'] !== undefined) paymentFee = parseNumberUniversal(row['payment fee'])
+    let shippingFee = 0
+    if (mapping.shippingFee && row[mapping.shippingFee] !== undefined) shippingFee = parseNumberUniversal(row[mapping.shippingFee])
+    if (!orderGroups[orderId]) orderGroups[orderId] = { items: [], orderId }
+    orderGroups[orderId].items.push({ productNameRaw: pn, sku, safeQty: sq, itemPrice, commissionFee, paymentFee, shippingFee, refund })
+    totalGross += itemPrice
+    totalSettlement += itemPrice - commissionFee - paymentFee
+    deductionBreakdownMap['commissionFee'].amount += commissionFee
+    deductionBreakdownMap['paymentFee'].amount += paymentFee
+    deductionBreakdownMap['shippingFee'].amount += shippingFee
+  }
+  for (const [orderId, group] of Object.entries(orderGroups)) {
+    totalOrders += 1
+    for (const item of group.items) {
+      totalUnitsSuccess += item.safeQty
+      const pk = (item.productNameRaw || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+      if (!products[pk]) products[pk] = { id: pk, name: item.productNameRaw, sku: item.sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: Object.keys(products).length }
+      const p = products[pk]
+      p.orderId = orderId; p.orders += 1
+      p.uniqueOrders.add(orderId)
+      p.unitsSold += item.safeQty; p.grossRevenue += item.itemPrice; p.unitsSoldSuccess += item.safeQty
+      p.settlementAmountSuccess += item.itemPrice - item.commissionFee - item.paymentFee; p.settlementAmount += item.itemPrice - item.commissionFee - item.paymentFee
+      p.marketplaceFees += item.commissionFee + item.paymentFee; p.shippingCost += item.shippingFee; p.refunds += item.refund
+    }
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  ['potonganKomisi','biayaLayanan','subsidiOngkir'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let potonganKomisi = 0
+    if (row['Potongan Komisi'] !== undefined) potonganKomisi = parseNumberUniversal(row['Potongan Komisi'])
+    let biayaLayanan = 0
+    if (row['Biaya Layanan'] !== undefined) biayaLayanan = parseNumberUniversal(row['Biaya Layanan'])
+    let subsidiOngkir = 0
+    if (row['Subsidi Ongkir'] !== undefined) subsidiOngkir = parseNumberUniversal(row['Subsidi Ongkir'])
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += potonganKomisi + biayaLayanan + subsidiOngkir; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+    deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
+    deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
+    deductionBreakdownMap['subsidiOngkir'].amount += subsidiOngkir
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  ['commission','paymentFee','fulfillmentFee'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let commission = 0
+    if (row['Commission'] !== undefined) commission = parseNumberUniversal(row['Commission'])
+    else if (row['commission'] !== undefined) commission = parseNumberUniversal(row['commission'])
+    let paymentFee = 0
+    if (row['Payment Fee'] !== undefined) paymentFee = parseNumberUniversal(row['Payment Fee'])
+    else if (row['payment fee'] !== undefined) paymentFee = parseNumberUniversal(row['payment fee'])
+    let fulfillmentFee = 0
+    if (row['Fulfillment Fee'] !== undefined) fulfillmentFee = parseNumberUniversal(row['Fulfillment Fee'])
+    else if (row['fulfillment fee'] !== undefined) fulfillmentFee = parseNumberUniversal(row['fulfillment fee'])
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += commission + paymentFee + fulfillmentFee; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+    deductionBreakdownMap['commission'].amount += commission
+    deductionBreakdownMap['paymentFee'].amount += paymentFee
+    deductionBreakdownMap['fulfillmentFee'].amount += fulfillmentFee
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  const orderProductCounts = {}
+  let originalIndexCounter = 0
+  for (const row of rows) {
+    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  }
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    let os = 'valid'
+    if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
+    if (os === 'cancelled') continue
+    const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
+    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
+    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
+    let refund = 0
+    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
+    if (os === 'returned' || refund > 0) {
+      totalUnitsReturned += sq; totalRefundCosts += refund
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      continue
+    }
+    let gr = 0
+    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
+    let ss = 0
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
+    let totalDeductions = 0
+    for (const [key, colName] of Object.entries(mapping)) {
+      if (key.startsWith('cost_') && row[colName] !== undefined) {
+        const val = parseNumberUniversal(row[colName])
+        totalDeductions += val
+        if (!deductionBreakdownMap[key]) deductionBreakdownMap[key] = { label: colName, amount: 0 }
+        deductionBreakdownMap[key].amount += val
+      }
+    }
+    totalUnitsSuccess += sq; totalOrders += 1
+    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
+    const p = products[pk]
+    p.orderId = orderId; p.orders += 1
+    if (orderId) p.uniqueOrders.add(orderId)
+    p.unitsSold += sq; p.grossRevenue += gr; p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess += ss; p.settlementAmount += ss
+    p.marketplaceFees += totalDeductions; p.refunds += refund
+    totalGross += gr; totalSettlement += ss
+  }
+  let tsd = 0; const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex))
+  const tmf = productList.reduce((a, p) => a + p.marketplaceFees, 0)
+  const summary = { totalGross, totalGrossDeduction: tmf, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+
+
+  const marketplace = detectMarketplace(headers || [])
+  switch (marketplace) {
+    case 'shopee': return nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'tiktok': return nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'tokopedia': return nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'lazada': return nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'bukalapak': return nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'blibli': return nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'zalora': return nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'generic':
+    default: return nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+  }
 }
 
 module.exports = {
@@ -2922,5 +3709,18 @@ module.exports = {
   calculateRecommendedPrice,
   generateMassUpdateExcel,
   calculateAnalysis,
-  isNonFinancialColumn
+  isNonFinancialColumn,
+  detectMarketplace,
+  nativeParseShopee,
+  nativeParseTikTok,
+  nativeParseTokopedia,
+  nativeParseBukalapak,
+  nativeParseLazada,
+  nativeParseBlibli,
+  nativeParseZalora,
+  nativeParseGeneric,
+  dispatchParseReport,
+  getMarketplaceAliases,
+  getMarketplaceColumnNames,
+  getMarketplaceNames
 };

@@ -9,7 +9,7 @@ import ResultsSection from './components/ResultsSection'
 import Footer from './components/Footer'
 import AuditHistoryList from './components/AuditHistoryList'
 import AiChatWidget from './components/AiChatWidget'
-import { calculateAnalysis, smartMapHeaders, formatRupiah } from './lib/analysis.cjs'
+import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport } from './lib/analysis.cjs'
 import {
   idbSave,
   idbLoad,
@@ -26,7 +26,7 @@ const ACTIVE_ID_KEY = 'audittoko_active_id' // ID laporan aktif yang tahan refre
 const VIEW_KEY = 'audit_view'
 const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000 // 24 jam penuh
-const ENGINE_VERSION = 'v2026.11.29-tiktok-v2' // Bump untuk invalidate cache riwayat lama (perbaikan aturan TikTok Shop)
+const ENGINE_VERSION = 'v2026.11.29-tiktok-exact-v3' // Bump untuk invalidate cache riwayat lama (perbaikan perhitungan TikTok Shop exact)
 
 const IS_CLIENT = typeof window !== 'undefined'
 
@@ -491,7 +491,7 @@ export default function Home() {
       try {
         setFileData({ fileName, headers, records, mapping })
         setDetectedFormat(marketplace === 'auto' ? 'Terdeteksi Otomatis' : marketplace)
-        const result = calculateAnalysis(records, mapping, nextHpp, marketplace, targetProfit, nextPackingCost, nextAdCost)
+        const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost)
 
         // === Zero-Safety Trigger di page.js (pelindung terakhir sebelum ResultsSection) ===
         // Jika ada baris data namun total omzet kotor atau total dana cair <= 0,
@@ -921,8 +921,14 @@ export default function Home() {
     isHistoryLoaded,
   ])
 
-  const handleDeleteHistory = useCallback((id) => {
+  const handleDeleteHistory = useCallback(async (id) => {
     setAuditHistory((prev) => prev.filter((h) => h.id !== id))
+
+    // Hapus item spesifik dari IndexedDB secara langsung, jangan hanya bergantung pada useEffect
+    if (IS_CLIENT) {
+      try { await idbRemove(id) } catch {}
+    }
+
     if (activeHistoryId === id) {
       setActiveHistoryId(null)
       setView('home')
@@ -958,8 +964,16 @@ export default function Home() {
     showToast('Semua data telah dihapus.')
   }, [showToast])
 
-  const handleDeleteSelectedHistory = useCallback((ids) => {
+  const handleDeleteSelectedHistory = useCallback(async (ids) => {
     setAuditHistory((prev) => prev.filter((h) => !ids.includes(h.id)))
+
+    // Hapus setiap item terpilih dari IndexedDB secara langsung
+    if (IS_CLIENT) {
+      for (const id of ids) {
+        try { await idbRemove(id) } catch {}
+      }
+    }
+
     if (activeHistoryId && ids.includes(activeHistoryId)) {
       setActiveHistoryId(null)
       setView('home')
