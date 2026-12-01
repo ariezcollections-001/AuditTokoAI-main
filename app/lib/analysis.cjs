@@ -3798,9 +3798,17 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+  // Guard: baris kosong / undefined tidak boleh merusak jalur Tokopedia (uji coba file).
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return nativeOutput(
+      { totalGross: 0, totalGrossDeduction: 0, settlementAmount: 0, totalHpp: 0, totalPacking: 0, totalAdCost: adCost || 0, totalRefundCosts: 0, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess: 0, totalUnitsReturned: 0, totalOrders: 0, returnedOrders: [], deductionBreakdown: [] },
+      [], [], [], [], [], true
+    )
+  }
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
-  ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  const tokopediaDeductionKeys = ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi']
+  tokopediaDeductionKeys.forEach(k => { if (!deductionBreakdownMap[k]) deductionBreakdownMap[k] = { label: k, amount: 0 } })
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
   let originalIndexCounter = 0
