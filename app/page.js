@@ -1340,6 +1340,7 @@ export default function Home() {
         onBackToHome={handleBackToHome}
         onLogoClick={handleBerandaClick}
         adminConfig={adminConfig}
+        marketplace={marketplace}
       />
 
       {/* Popup Loading Upload (dikelola di page.js agar tahan selama transisi view) */}

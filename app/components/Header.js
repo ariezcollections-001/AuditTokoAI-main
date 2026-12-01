@@ -14,6 +14,7 @@ export default function Header({
   onBackToHome,
   onLogoClick,
   adminConfig,
+  marketplace = 'auto',
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isBackLoading, setIsBackLoading] = useState(false)
@@ -155,6 +156,13 @@ export default function Header({
             <div className="flex items-center gap-3 cursor-pointer select-none" onClick={onLogoClick}>
               <BrandLogo className="" height={40} width={40} />
             </div>
+
+            {/* Badge Marketplace Terdeteki (hanya tampil di halaman hasil audit) */}
+            {view !== 'home' && marketplace && marketplace !== 'auto' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">
+                Laporan: {marketplace.charAt(0).toUpperCase() + marketplace.slice(1)}
+              </span>
+            )}
 
             {/* Desktop Navigation */}
             <nav className="hidden md:flex items-center gap-4 text-sm font-medium">

@@ -852,6 +852,27 @@ const totalHpp = summary?.totalHpp || 0
                         </tr>
                       ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-blue-100 font-bold border-t border-blue-300">
+                      <td className="px-4 py-3 text-left text-blue-800" colSpan="3">Total Selisih Ongkir</td>
+                      <td className="px-4 py-3 text-right text-blue-800">
+                        {formatRupiah(
+                          (Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
+                            .concat(Array.isArray(claims) ? claims : [])
+                            .filter((item, idx, self) =>
+                              idx === self.findIndex(
+                                (i) =>
+                                  i.orderId === item.orderId &&
+                                  i.product === item.product &&
+                                  i.difference === item.difference
+                              )
+                            )
+                            .filter((c) => (c.difference || 0) > 0)
+                            .reduce((acc, c) => acc + (c.difference || 0), 0)
+                        )}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}
