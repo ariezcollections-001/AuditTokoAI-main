@@ -2754,7 +2754,7 @@ function generateMassUpdateExcel(
 
     // Data dari returnedOrders (biaya retur / pengembalian dana)
     for (const r of returnedList) {
-      const nominal = Number(r.lostFeeAmount || r.refundAmount || 0)
+      const nominal = Math.abs(Number(r.burnCost || r.adminShippingLoss || r.refundLoss || r.lossAmount || r.settlementAmount || r.nominal || r.lostFeeAmount || r.returnCost || r.refundAmount || 0))
       grandTotalDiff += nominal
       ws2Data.push([
         { t: 's', v: String(r.orderId || '-'), s: dataStyle },
@@ -3476,6 +3476,33 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}, settledOrderIds = new Set()
   let originalIndexCounter = 0
+
+  // ============================================================================
+  // Filter kolom yang boleh masuk ke deductionBreakdown pada jalur Shopee
+  // Hanya kolom biaya/potongan penjual yang sah. Blokir kolom harga & subsidi ongkir.
+  // ============================================================================
+  function isShopeeDeductionColumnLabel(colName) {
+    const c = String(colName || '').toLowerCase()
+    const blocked = [
+      'harga setelah diskon', 'harga awal', 'harga produk',
+      'ongkir dibayar pembeli', 'gratis ongkir dari shopee', 'ongkir yang diteruskan'
+    ]
+    if (blocked.some(kw => c.includes(kw))) return false
+    const allowed = [
+      'biaya administrasi', 'biaya layanan', 'biaya transaksi',
+      'voucher ditanggung penjual', 'cashback koin', 'biaya program hemat',
+      'komisi ams', 'komisi afiliasi', 'ongkos kirim pengembalian', 'selisih ongkir',
+      'diskon produk dari shopee', 'komisi platform', 'biaya platform',
+      'biaya promosi', 'biaya lainnya', 'pajak', 'biaya proses pesanan',
+      'biaya layanan promo xtra', 'program hemat ongkir', 'biaya premi',
+      'biaya layanan tambahan', 'potongan ongkos kirim', 'potongan voucher',
+      'subsidi ongkir', 'biaya iklan', 'biaya penyesuaian pesanan',
+      'diskon penjual', 'biaya pembayaran', 'penyesuaian logistik',
+      'beban pengiriman penjual'
+    ]
+    return allowed.some(kw => c.includes(kw))
+  }
+
   for (const row of rows) {
     const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
     if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
@@ -3617,36 +3644,41 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     if (os !== 'completed') continue
 
     // Deteksi selisih ongkir (beban penjual) untuk jalur Shopee
-    // Jika ongkir pembeli + subsidi/diskon ongkir Shopee - ongkir diteruskan ke jasa kirim < 0,
-    // penjual menanggung selisih ongkir (nilai absolut masuk ke shippingDifferenceTotal)
-    let customerShippingFee = 0
-    let platformShippingDiscount = 0
-    let actualShippingFee = 0
+    // netShipping = Ongkir Dibayar Pembeli + Gratis Ongkir dari Shopee + Diskon Ongkir Ditanggung Jasa Kirim + Ongkir yang Diteruskan oleh Shopee ke Jasa Kirim
+    // (ongkir yang diteruskan ke jasa kirim bernilai negatif, misal 18000 + 0 + 0 + (-22000) = -4000)
+    let buyerShipping = 0
+    let gratisOngkirShopee = 0
+    let shippingDiscountCourier = 0
+    let shippingPassedToCourier = 0
     for (const h of Object.keys(row)) {
       const nh = normalizeHeader(h)
       const val = parseNumberUniversal(row[h])
-      if (nh === 'customer shipping fee' || nh === 'shipping fee paid by customer' || nh === 'ongkir dibayar pembeli' || nh === 'ongkir pembeli' || nh === 'biaya kirim dibayar pembeli' || nh === 'ongkos kirim pembeli' || nh === 'shipping paid by customer' || nh === 'pendapatan ongkir') customerShippingFee = val
-      else if (nh === 'platform shipping fee discount' || nh === 'diskon ongkir platform' || nh === 'potongan ongkir platform' || nh === 'platform shipping discount' || nh === 'ongkir platform diskon' || nh === 'platform fee shipping discount' || nh === 'shipping fee discount platform' || nh === 'subsidi ongkir shopee' || nh === 'diskon ongkir shopee') platformShippingDiscount = val
-      else if (nh === 'actual shipping fee' || nh === 'actual shipping cost' || nh === 'ongkir aktual' || nh === 'ongkir aktual ekspedisi' || nh === 'ongkir ekspedisi' || nh === 'ongkir kurir' || nh === 'ongkir sesungguhnya' || nh === 'biaya kirim aktual' || nh === 'ongkos kirim dibebankan ke penjual' || nh === 'ongkir ditanggung penjual' || nh === 'seller shipping fee' || nh === 'shipping fee paid by seller' || nh === 'courier shipping fee' || nh === 'est shipping fee') actualShippingFee = val
+      if (nh === 'customer shipping fee' || nh === 'shipping fee paid by customer' || nh === 'ongkir dibayar pembeli' || nh === 'ongkir pembeli' || nh === 'biaya kirim dibayar pembeli' || nh === 'ongkos kirim pembeli' || nh === 'shipping paid by customer' || nh === 'pendapatan ongkir') buyerShipping = val
+      else if (nh === 'gratis ongkir dari shopee' || nh === 'free shipping from shopee' || nh === 'subsidi ongkir shopee' || nh === 'ongkir gratis shopee' || nh === 'gratis ongkir shopee') gratisOngkirShopee = val
+      else if (nh === 'diskon ongkir ditanggung jasa kirim' || nh === 'shipping discount borne by courier' || nh === 'potongan ongkir ditanggung jasa kirim' || nh === 'diskon ongkir jasa kirim') shippingDiscountCourier = val
+      else if (nh === 'ongkir yang diteruskan oleh shopee ke jasa kirim' || nh === 'ongkir diteruskan ke jasa kirim' || nh === 'shipping passed to courier' || nh === 'ongkir shopee ke jasa kirim' || nh === 'ongkir yang diteruskan') shippingPassedToCourier = val
     }
-    const shippingDiff = customerShippingFee + platformShippingDiscount - actualShippingFee
-    if (shippingDiff < 0) {
-      totalShippingDifference += Math.abs(shippingDiff)
-      deductionBreakdownMap['shippingDifference'].amount += Math.abs(shippingDiff)
+    const netShipping = buyerShipping + gratisOngkirShopee + shippingDiscountCourier + shippingPassedToCourier
+    if (netShipping < 0) {
+      const diffAbs = Math.abs(netShipping)
+      totalShippingDifference += diffAbs
+      if (deductionBreakdownMap['shippingDifference']) {
+        deductionBreakdownMap['shippingDifference'].amount += diffAbs
+      }
       claims.push({
         orderId: orderId || '-',
         product: pn || '-',
         sku: sku || '-',
-        difference: Math.abs(shippingDiff),
-        shippingDiffSource: 'Shipping Difference (Beban Penjual)',
+        difference: diffAbs,
+        shippingDiffSource: 'Selisih Ongkir (Beban Penjual)',
         type: 'shipping_difference'
       })
       shippingDifferenceItems.push({
         orderId: orderId || '-',
         product: pn || '-',
         sku: sku || '-',
-        difference: Math.abs(shippingDiff),
-        shippingDiffSource: 'Shipping Difference (Beban Penjual)',
+        difference: diffAbs,
+        shippingDiffSource: 'Selisih Ongkir (Beban Penjual)',
         type: 'shipping_difference'
       })
     }
@@ -3718,6 +3750,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (/^meta_/i.test(mapKey)) continue
       const cn = String(colName || '').toLowerCase()
       if (skipDeductionColNames.some(kw => cn.includes(kw))) continue
+      if (!isShopeeDeductionColumnLabel(colName)) continue
       processedRowKeys.add(cn)
       const displayLabel = colName ? String(colName) : (deductionLabels[mapKey] || mapKey.replace(/([A-Z])/g, ' $1').replace(/([a-z])([A-Z])/g, '$1 $2').trim())
       if (!deductionBreakdownMap[mapKey]) {
@@ -3726,7 +3759,8 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (row[colName] !== undefined && String(row[colName]).trim() !== '') {
         const val = parseNumberUniversal(row[colName])
         if (val !== 0) {
-          deductionBreakdownMap[mapKey].amount += val
+          if (cn.includes('diskon produk dari shopee') && val > 0) continue
+          deductionBreakdownMap[mapKey].amount += Math.abs(val)
         }
       }
     }
@@ -3737,13 +3771,15 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (skipDeductionRowKeys.some(kw => rkLower.includes(kw))) continue
       if (processedRowKeys.has(rkLower)) continue
       if (!isCostHeader(rkLower)) continue
+      if (!isShopeeDeductionColumnLabel(rowKey)) continue
       if (row[rowKey] !== undefined && String(row[rowKey]).trim() !== '') {
         const val = parseNumberUniversal(row[rowKey])
         if (val !== 0) {
+          if (rkLower.includes('diskon produk dari shopee') && val > 0) continue
           if (!deductionBreakdownMap[rowKey]) {
             deductionBreakdownMap[rowKey] = { label: String(rowKey), amount: 0 }
           }
-          deductionBreakdownMap[rowKey].amount += val
+          deductionBreakdownMap[rowKey].amount += Math.abs(val)
         }
       }
     }
