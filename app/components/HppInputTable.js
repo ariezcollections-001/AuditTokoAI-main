@@ -132,9 +132,10 @@ function HppInputTable({
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">{p.unitsSold}</td>
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">
                           <div className="text-right leading-tight">
-                            <div className="text-sm text-slate-700 font-medium whitespace-nowrap">Jual: {formatRupiah(oldPrice)}</div>
-                            <div className="text-xs text-red-600 whitespace-nowrap">Potongan: -{formatRupiah(deductionPerUnit)}</div>
-                            <div className="text-xs font-bold text-emerald-700 whitespace-nowrap">Cair: {formatRupiah(netPerUnit)}/pcs</div>
+                            <div className="text-sm text-slate-700 font-medium whitespace-nowrap">Jual: {formatRupiah(oldPrice)} / pcs</div>
+                            <div className="text-xs text-red-600 whitespace-nowrap">Potongan: -{formatRupiah(Math.abs(deductionPerUnit))} / pcs</div>
+                            <div className="text-xs font-bold text-emerald-700 whitespace-nowrap">Cair: {formatRupiah(netPerUnit)} / pcs</div>
+                            <div className="text-[10px] text-gray-600 whitespace-nowrap">Total Cair ({units} pcs): {formatRupiah(Math.round(p.settlementAmount || 0))}</div>
                           </div>
                         </td>
                         <td className="px-6 py-3 text-right">
@@ -301,9 +302,10 @@ function HppInputTable({
                   {/* Kolom 3: Harga Jual & Dana Cair/Pcs */}
                   <td className="px-6 py-4 text-right text-slate-600 font-medium">
                     <div className="text-right leading-tight">
-                      <div className="text-sm text-slate-700 font-medium whitespace-nowrap">Jual: {formatRupiah(oldPrice)}</div>
-                      <div className="text-xs text-red-600 whitespace-nowrap">Potongan: -{formatRupiah(deductionPerUnit)}</div>
-                      <div className="text-xs font-bold text-emerald-700 whitespace-nowrap">Cair: {formatRupiah(netPerUnit)}/pcs</div>
+                      <div className="text-sm text-slate-700 font-medium whitespace-nowrap">Jual: {formatRupiah(oldPrice)} / pcs</div>
+                      <div className="text-xs text-red-600 whitespace-nowrap">Potongan: -{formatRupiah(Math.abs(deductionPerUnit))} / pcs</div>
+                      <div className="text-xs font-bold text-emerald-700 whitespace-nowrap">Cair: {formatRupiah(netPerUnit)} / pcs</div>
+                      <div className="text-[10px] text-gray-600 whitespace-nowrap">Total Cair ({units} pcs): {formatRupiah(Math.round(p.settlementAmount || 0))}</div>
                     </div>
                   </td>
                   {/* Kolom 4: Modal HPP (Rp) */}

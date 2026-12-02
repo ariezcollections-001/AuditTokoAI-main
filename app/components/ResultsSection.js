@@ -324,7 +324,7 @@ const totalHpp = summary?.totalHpp || 0
       // Harga jual lama (saat ini) sebagai pembanding
       const currentPrice =
         p.productPrice > 0
-          ? p.productPrice
+          ? p.productPrice / units
           : p.unitsSold > 0
           ? p.grossRevenue / p.unitsSold
           : 0
@@ -436,7 +436,7 @@ const totalHpp = summary?.totalHpp || 0
                             {item.label}
                           </td>
                           <td className="px-4 py-3 text-right text-red-600 font-semibold">
-                            -{formatRupiah(item.amount)}
+                            -{formatRupiah(Math.abs(item.amount))}
                           </td>
                           <td className="px-4 py-3 text-right text-gray-500 text-xs">
                             {pct.toFixed(1)}%
@@ -454,10 +454,10 @@ const totalHpp = summary?.totalHpp || 0
                 <tr className="bg-gray-50 font-bold border-t border-gray-200">
                   <td className="px-4 py-3 text-left text-gray-800">Total Potongan Marketplace</td>
                   <td className="px-4 py-3 text-right text-red-700 font-semibold">
-                    -{formatRupiah(summary?.totalGrossDeduction || 0)}
+                    -{formatRupiah(Math.abs(summary?.totalGrossDeduction || 0))}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                    {summary?.totalGross ? (((summary?.totalGrossDeduction || 0) / summary.totalGross) * 100).toFixed(1) : '0'}%
+                    {summary?.totalGross ? ((Math.abs(summary?.totalGrossDeduction || 0) / summary.totalGross) * 100).toFixed(1) : '0'}%
                   </td>
                 </tr>
               </tbody>
@@ -975,7 +975,7 @@ const totalHpp = summary?.totalHpp || 0
                 </div>
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-sm text-gray-600">− Total Potongan Marketplace</span>
-                  <span className="text-sm font-semibold text-red-600">-{formatRupiah(summary?.totalGrossDeduction || 0)}</span>
+                  <span className="text-sm font-semibold text-red-600">-{formatRupiah(Math.abs(summary?.totalGrossDeduction || 0))}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg border border-emerald-100">
                   <span className="text-sm text-gray-600">= Total Dana Bersih Cair</span>
@@ -984,7 +984,7 @@ const totalHpp = summary?.totalHpp || 0
                 <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg border border-emerald-100">
                   <span className="text-sm text-gray-600">− Total Biaya Iklan / Ads</span>
                   <span className={`text-sm font-semibold ${adCostPeriod > 0 ? 'text-red-600' : 'text-gray-600'}`}>
-                    -{formatRupiah(adCostPeriod)}
+                    -{formatRupiah(Math.abs(adCostPeriod))}
                   </span>
                 </div>
                 </div>

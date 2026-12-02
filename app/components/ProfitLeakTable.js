@@ -31,11 +31,12 @@ export default function ProfitLeakTable({
 
       // --- Harga jual lama (oldPrice) dari data laporan ---
       // Selalu per pcs: totalRevenue / units, konsisten untuk semua produk dengan qty > 1
+      // (Dibulatkan untuk konsistensi dengan HppInputTable.js)
       const grossRevenue = p.grossRevenue || p.totalGross || 0
-      const oldPrice = units > 0 ? grossRevenue / units : 0
+      const oldPrice = units > 0 ? Math.round(grossRevenue / units) : 0
       // Uang bersih diterima penjual per unit
       const netReceivedPerUnit =
-        units > 0 ? (p.settlementAmount || 0) / units : 0
+        units > 0 ? Math.round((p.settlementAmount || 0) / units) : 0
       // Persentase potongan marketplace nyata per produk (maksimal 75%)
       const computedFeeRate =
         oldPrice > netReceivedPerUnit
@@ -163,13 +164,13 @@ export default function ProfitLeakTable({
           </td>
           {/* Kolom 2: Harga Jual Lama */}
           <td className={`px-4 py-3 text-right text-gray-600 font-medium ${!unlocked ? 'blur-sm select-none' : ''}`}>
-            {row.oldPrice > 0 ? formatRupiah(Math.round(row.oldPrice)) : '-'}
+            {row.oldPrice > 0 ? formatRupiah(Math.round(row.oldPrice)) + ' / pcs' : '-'}
           </td>
           {/* Kolom 3: Potongan Marketplace */}
           <td className={`px-4 py-3 text-right text-gray-600 ${!unlocked ? 'blur-sm select-none' : ''}`}>
             {row.oldPrice > 0 ? (
               <>
-                -{formatRupiah(Math.round(row.marketplaceDeductionPerUnit))}
+                -{formatRupiah(Math.abs(Math.round(row.marketplaceDeductionPerUnit)))} / pcs
                 <br />
                 <span className="text-[10px] text-gray-400">
                   ({(row.feeRate * 100).toFixed(1)}%)
@@ -196,12 +197,12 @@ export default function ProfitLeakTable({
             <div className="flex flex-col">
               <span className={`font-medium ${row.oldProfitPerUnit > 0 ? 'text-emerald-600' : row.oldProfitPerUnit < 0 ? 'text-red-600' : 'text-gray-600'}`}>
                 {row.hppValue === 0 && row.packingCostVal === 0
-                  ? `+Rp ${row.netReceivedPerUnit > 0 ? Math.round(row.netReceivedPerUnit) : 0}`
+                  ? `+Rp ${row.netReceivedPerUnit > 0 ? Math.round(row.netReceivedPerUnit) : 0} / pcs`
                   : row.oldProfitPerUnit > 0
-                    ? `+Rp ${Math.round(row.oldProfitPerUnit).toLocaleString('id-ID')}`
+                    ? `+Rp ${Math.round(row.oldProfitPerUnit).toLocaleString('id-ID')} / pcs`
                     : row.oldProfitPerUnit < 0
-                      ? `−Rp ${Math.abs(Math.round(row.oldProfitPerUnit)).toLocaleString('id-ID')}`
-                      : `Rp 0`}
+                      ? `−Rp ${Math.abs(Math.round(row.oldProfitPerUnit)).toLocaleString('id-ID')} / pcs`
+                      : `Rp 0 / pcs`}
                 {row.oldPrice > 0 && Math.abs(row.oldProfitPerUnit) > 0.01 ? ` (${((row.oldProfitPerUnit / row.oldPrice) * 100).toFixed(1)}%)` : ''}
               </span>
               <span className={`text-[10px] ${totalOldProfit > 0 ? 'text-emerald-600' : totalOldProfit < 0 ? 'text-red-600' : 'text-gray-400'}`}>{units > 0 ? `Total ${units} pcs: ${formatRupiah(Math.round(totalOldProfit))}` : ''}</span>
