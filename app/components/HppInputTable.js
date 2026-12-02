@@ -35,14 +35,35 @@ function HppInputTable({
   // ============================================================================
   const normalizeInputValue = (val) => (val === '' || val === 0 || !val ? '' : val)
 
+  // Fungsi pembersih angka untuk input HPP & Packing (mendukung copy-paste dari Excel)
+  // Terima format: 20.000, 20,000, Rp 80.000, 80.000,00, 80,000.00, 80000, dst.
+  const parseCurrencyInput = (raw) => {
+    if (!raw) return 0
+    let s = String(raw).trim()
+    // Hapus awalan "Rp" / "rp"
+    s = s.replace(/^Rp\s*/i, '')
+    // Jika akhir string adalah desimal 2 digit (comma atau titik), hapus bagian desimal
+    // contoh: "80.000,00" -> "80.000", "80,000.00" -> "80,000"
+    if (/[.,]\d{2}$/.test(s)) {
+      s = s.slice(0, -3)
+    }
+    // Hapus semua karakter non-digit (titik ribuan, koma ribuan, spasi, simbol, dst.)
+    s = s.replace(/[^0-9]/g, '')
+    return s ? parseInt(s, 10) : 0
+  }
+
   const handleHppChange = (productId, value) => {
-    // Izinkan string kosong (input dikosongkan), konversi ke angka hanya saat kalkulasi di parent
-    onHppChange(productId, value === '' ? '' : value)
+    const val = parseCurrencyInput(value)
+    onHppChange(productId, val === 0 && value !== '' && value !== '0' ? '' : val)
   }
 
   const handlePackingCostChange = (productId, value) => {
-    // Izinkan string kosong (input dikosongkan), konversi ke angka hanya saat kalkulasi di parent
-    if (onPackingCostChange) onPackingCostChange(productId, value === '' ? '' : value)
+    const val = parseCurrencyInput(value)
+    if (onPackingCostChange) onPackingCostChange(productId, val === 0 && value !== '' && value !== '0' ? '' : val)
+  }
+
+  const confirmReset = () => {
+    return window.confirm('Apakah Anda yakin ingin mereset semua nilai Modal HPP, Biaya Packing, dan Biaya Iklan ke 0?')
   }
 
   return (
@@ -72,7 +93,7 @@ function HppInputTable({
                 />
               </div>
               <button
-                onClick={() => onResetAll?.()}
+                onClick={() => { if (confirmReset()) onResetAll?.() }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-lg hover:bg-red-100 text-xs font-medium transition shadow-sm"
               >
                 <RefreshCw className="w-3 h-3" /> Reset Semua ke 0
@@ -144,10 +165,10 @@ function HppInputTable({
                           </div>
                         </td>
                         <td className="px-6 py-3 text-right">
-                          <input type="number" value={normalizeInputValue(p.hpp)} onChange={(e) => handleHppChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" min="0" step="100" placeholder="0" />
+                          <input type="text" inputMode="numeric" value={normalizeInputValue(p.hpp)} onChange={(e) => handleHppChange(p.id, e.target.value)} onPaste={(e) => { e.preventDefault(); const text = e.clipboardData.getData('text'); handleHppChange(p.id, text) }} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" placeholder="0" />
                         </td>
                         <td className="px-6 py-3 text-right">
-                          <input type="number" value={normalizeInputValue(packingCostVal)} onChange={(e) => handlePackingCostChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" min="0" step="100" placeholder="0" />
+                          <input type="text" inputMode="numeric" value={normalizeInputValue(packingCostVal)} onChange={(e) => handlePackingCostChange(p.id, e.target.value)} onPaste={(e) => { e.preventDefault(); const text = e.clipboardData.getData('text'); handlePackingCostChange(p.id, text) }} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" placeholder="0" />
                         </td>
                         <td className="px-6 py-3 text-right font-semibold">
                           <div className="text-right">
@@ -225,7 +246,7 @@ function HppInputTable({
             </div>
             <div className="flex items-center gap-3">
               <button
-                onClick={() => onResetAll?.()}
+                onClick={() => { if (confirmReset()) onResetAll?.() }}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-red-50 text-red-700 border border-red-200 rounded-lg hover:bg-red-100 text-sm font-medium transition shadow-sm shadow-hover"
               >
                 <RefreshCw className="w-4 h-4" /> Reset Semua ke 0
@@ -316,24 +337,24 @@ function HppInputTable({
                   {/* Kolom 4: Modal HPP (Rp) */}
                   <td className="px-6 py-4 text-right">
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       value={normalizeInputValue(p.hpp)}
                       onChange={(e) => handleHppChange(p.id, e.target.value)}
+                      onPaste={(e) => { e.preventDefault(); const text = e.clipboardData.getData('text'); handleHppChange(p.id, text) }}
                       className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm"
-                      min="0"
-                      step="100"
                       placeholder="0"
                     />
                   </td>
                   {/* Kolom 5: Biaya Packing (Rp) */}
                   <td className="px-6 py-4 text-right">
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       value={normalizeInputValue(packingCostVal)}
                       onChange={(e) => handlePackingCostChange(p.id, e.target.value)}
+                      onPaste={(e) => { e.preventDefault(); const text = e.clipboardData.getData('text'); handlePackingCostChange(p.id, text) }}
                       className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
-                      min="0"
-                      step="100"
                       placeholder="0"
                     />
                   </td>

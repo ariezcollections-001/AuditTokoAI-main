@@ -120,6 +120,7 @@ export default function ProfitLeakTable({
         netMarginProduk,
         oldPrice: Math.round(oldPrice),
         oldProfitPerUnit: Math.round(oldProfitPerUnit),
+        marginLama: oldPrice > 0 ? Number((oldProfitPerUnit / oldPrice) * 100).toFixed(4) : 0,
         feeRate: computedFeeRate,
         recommendedPrice: finalRecommendedPrice !== null ? Math.round(finalRecommendedPrice) : 0,
         currentPrice: isFinite(oldPrice) ? Math.round(oldPrice) : 0,
@@ -195,7 +196,7 @@ export default function ProfitLeakTable({
           {/* Kolom 5: Laba/Rugi Lama — STATIS, tidak berubah saat target profit diklik */}
           <td className={`px-4 py-3 text-right font-semibold ${!unlocked ? 'blur-sm select-none' : ''}`}>
             <div className="flex flex-col">
-              <span className={`font-medium ${row.oldProfitPerUnit > 0 ? 'text-emerald-600' : row.oldProfitPerUnit < 0 ? 'text-red-600' : 'text-gray-600'}`}>
+              <span className={`font-medium ${row.oldProfitPerUnit <= 0 ? 'text-red-600' : (row.marginLama > 0 && row.marginLama < 10) ? 'text-amber-600' : 'text-emerald-600'}`}>
                 {row.hppValue === 0 && row.packingCostVal === 0
                   ? `+Rp ${row.netReceivedPerUnit > 0 ? Math.round(row.netReceivedPerUnit) : 0} / pcs`
                   : row.oldProfitPerUnit > 0
@@ -205,7 +206,7 @@ export default function ProfitLeakTable({
                       : `Rp 0 / pcs`}
                 {row.oldPrice > 0 && Math.abs(row.oldProfitPerUnit) > 0.01 ? ` (${((row.oldProfitPerUnit / row.oldPrice) * 100).toFixed(1)}%)` : ''}
               </span>
-              <span className={`text-[10px] ${totalOldProfit > 0 ? 'text-emerald-600' : totalOldProfit < 0 ? 'text-red-600' : 'text-gray-400'}`}>{units > 0 ? `Total ${units} pcs: ${formatRupiah(Math.round(totalOldProfit))}` : ''}</span>
+              <span className={`text-[10px] ${totalOldProfit <= 0 ? 'text-red-600' : (row.marginLama > 0 && row.marginLama < 10) ? 'text-amber-600' : 'text-emerald-600'}`}>{units > 0 ? `Total ${units} pcs: ${formatRupiah(Math.round(totalOldProfit))}` : ''}</span>
             </div>
           </td>
           {/* Kolom 6: Harga Jual Baru */}
