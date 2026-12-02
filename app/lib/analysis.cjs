@@ -2,6 +2,121 @@ const XLSX = require('xlsx-js-style')
 const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases, FALLBACK_COST_PROMO_KEYWORDS, FALLBACK_SUMMARY_TOTAL_KEYWORDS, isFallbackSummaryOrTotalHeader, classifyOrderStatusNative } = require('./columnAliases.cjs')
 
 /* ============================================================================
+   UNIVERSAL COST KEYWORDS & STRICT BLACKLIST - Dynamic fee breakdown scanning
+   ============================================================================ */
+
+// Kata kunci biaya/potongan universal (Bahasa Inggris + Bahasa Indonesia)
+// Digunakan untuk pemindaian dinamis semua kolom di setiap baris transaksi.
+const UNIVERSAL_COST_KEYWORDS = [
+  // Bahasa Inggris (Lazada, TikTok, Shopee Global)
+  'commission fee', 'payment fee', 'program fee', 'promotional charges',
+  'sponsored affiliates', 'affiliate commission', 'vat', 'ppn fee',
+  'service fee', 'transaction fee', 'handling fee', 'processing fee',
+  'shipping fee charged by logistics', 'free shipping', 'lazcoins',
+  'cashback', 'voucher', 'flexi combo', 'seller discount', 'rebate',
+  'penalty', 'adjustment',
+  // Bahasa Indonesia (Tokopedia, Shopee, Blibli)
+  'biaya layanan', 'biaya administrasi', 'biaya komisi', 'biaya transaksi',
+  'biaya pemrosesan', 'biaya dinamis', 'biaya bebas ongkir',
+  'biaya gratis ongkir', 'biaya promo', 'biaya cashback', 'biaya asuransi',
+  'biaya proteksi', 'biaya afiliasi', 'voucher toko', 'diskon penjual',
+  'pajak', 'ppn', 'pph'
+]
+
+// Blacklist ketat: kolom yang TIDAK PERNAH dimasukkan ke feeBreakdown / deductionBreakdown
+const STRICT_DEDUCTION_BLACKLIST = [
+  // Omzet & Dana Cair
+  'item price credit', 'harga jual', 'harga asli', 'subtotal',
+  'total payout', 'total penghasilan', 'total settlement',
+  'total pendapatan bersih', 'dana dilepaskan',
+  // Ongkir Mentah (jika sudah dihitung via Selisih Ongkos Kirim)
+  'shipping fee paid by buyer', 'shipping fee subsidy',
+  'shipping fee charged by logistics', 'ongkos kirim dibayar pembeli',
+  'jumlah subsidi',
+  // Retur/Klaim & Metadata
+  'refund amount', 'return shipping fee', 'lost / damaged claim',
+  'order no', 'sku', 'quantity', 'status', 'date'
+]
+
+/**
+ * Cek apakah sebuah header kolom boleh dimasukkan sebagai rincian potongan
+ * (feeBreakdown / deductionBreakdown). Mengembalikan false jika header
+ * ada di blacklist atau bukan kolom keuangan.
+ */
+function shouldIncludeAsDeduction(header) {
+  if (!header) return false
+  const h = String(header).toLowerCase().trim()
+  if (h === '') return false
+
+  // Blacklist ketat: never include these columns
+  for (const bl of STRICT_DEDUCTION_BLACKLIST) {
+    if (h === bl.toLowerCase() || h.includes(bl.toLowerCase())) return false
+  }
+
+  // Blokir kolom non-finansial (tanggal, id, status, sku, dll)
+  if (isNonFinancialColumn(h)) return false
+
+  // Harus mengandung kata kunci biaya/potongan (dari COST_KEYWORDS atau UNIVERSAL_COST_KEYWORDS)
+  if (!isCostHeader(h) && !UNIVERSAL_COST_KEYWORDS.some(kw => h.includes(kw))) return false
+
+  return true
+}
+
+/**
+ * Pindai semua kolom pada satu baris transaksi. Setiap kolom yang nama
+ * headernya mengandung kata kunci biaya/potongan, nilainya tidak nol,
+ * dan tidak ada di blacklist, akan ditambahkan ke deductionBreakdownMap
+ * dengan nama header asli sebagai label.
+ *
+ * @param {object} row - Satu baris data dari Excel
+ * @param {string[]} allHeaders - Daftar semua nama header asli
+ * @param {object} deductionBreakdownMap - Map label -> { label, amount }
+ * @param {Set} usedColsSet - Set header yang sudah diproses (untuk deduplikasi)
+ */
+function scanRowForDynamicCosts(row, allHeaders, deductionBreakdownMap, usedColsSet) {
+  for (const header of allHeaders) {
+    if (usedColsSet.has(header)) continue
+    if (!shouldIncludeAsDeduction(header)) continue
+
+    const val = parseNumberUniversal(row[header])
+    if (val === 0) continue
+
+    const label = header // nama header asli dari file Excel
+    if (!deductionBreakdownMap[label]) {
+      deductionBreakdownMap[label] = { label, amount: 0 }
+    }
+    deductionBreakdownMap[label].amount += Math.abs(val)
+    usedColsSet.add(header)
+  }
+}
+
+/**
+ * Rekonsiliasi akhir: jika setelah semua kolom asli diuraikan masih terdapat
+ * selisih (totalDeduction - sumBreakdown > 0), sisanya dimasukkan ke
+ * 'Lainnya / Tidak Teridentifikasi'. Jika sudah terurai semua, baris tersebut
+ * tidak ditambahkan.
+ *
+ * @param {object} deductionBreakdownMap - Map label -> { label, amount }
+ * @param {number} totalDeduction - Total potongan (gross - settlement)
+ * @returns {number} Sisa selisih yang dialokasikan ke 'Lainnya / Tidak Teridentifikasi'
+ */
+function reconcileDeductionBreakdown(deductionBreakdownMap, totalDeduction) {
+  let sumBreakdown = 0
+  for (const entry of Object.values(deductionBreakdownMap)) {
+    sumBreakdown += entry.amount || 0
+  }
+  const selisih = totalDeduction - sumBreakdown
+  if (selisih > 0) {
+    const label = 'Lainnya / Tidak Teridentifikasi'
+    if (!deductionBreakdownMap[label]) {
+      deductionBreakdownMap[label] = { label, amount: 0 }
+    }
+    deductionBreakdownMap[label].amount += selisih
+  }
+  return selisih
+}
+
+/* ============================================================================
    SMART HEADER MAPPER - Multi-marketplace column recognition
    ============================================================================ */
 
@@ -1298,6 +1413,7 @@ function calculateAnalysis(rows, mapping, hppInputs = {}, marketplace = 'auto', 
 
   // --- Langkah 1: Pecahan potongan marketplace dari kolom asli Excel ---
   const deductionBreakdownMap = {}
+  const usedColsSet = new Set()
 
 // Inisialisasi semua kolom potongan Shopee dengan label yang benar
 const initShopeeDeductionColumns = () => {
@@ -3957,6 +4073,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (skipDeductionColNames.some(kw => cn.includes(kw))) continue
       if (!isShopeeDeductionColumnLabel(colName)) continue
       processedRowKeys.add(cn)
+      usedColsSet.add(colName)
       const displayLabel = colName ? String(colName) : (deductionLabels[mapKey] || mapKey.replace(/([A-Z])/g, ' $1').replace(/([a-z])([A-Z])/g, '$1 $2').trim())
       if (!deductionBreakdownMap[mapKey]) {
         deductionBreakdownMap[mapKey] = { label: displayLabel, amount: 0 }
@@ -3970,24 +4087,8 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       }
     }
     
-    // Proses sisa kunci baris yang belum tertangani mapping (cost_* dari FASE 2)
-    for (const rowKey of Object.keys(row)) {
-      const rkLower = String(rowKey).toLowerCase()
-      if (skipDeductionRowKeys.some(kw => rkLower.includes(kw))) continue
-      if (processedRowKeys.has(rkLower)) continue
-      if (!isCostHeader(rkLower)) continue
-      if (!isShopeeDeductionColumnLabel(rowKey)) continue
-      if (row[rowKey] !== undefined && String(row[rowKey]).trim() !== '') {
-        const val = parseNumberUniversal(row[rowKey])
-        if (val !== 0) {
-          if (rkLower.includes('diskon produk dari shopee') && val > 0) continue
-          if (!deductionBreakdownMap[rowKey]) {
-            deductionBreakdownMap[rowKey] = { label: String(rowKey), amount: 0 }
-          }
-          deductionBreakdownMap[rowKey].amount += Math.abs(val)
-        }
-      }
-    }
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
@@ -3999,6 +4100,8 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   // Total Potongan Marketplace = selisih aktual Omzet Kotor - Dana Bersih Cair
   // (bukan hanya jumlah fee columns, karena beberapa potongan mungkin tidak tertangkap dalam mapping kolom)
   const totalGrossDeductionVal = totalGross - netSettlementAfterAdjustment
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4012,6 +4115,7 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
   }
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
+  const usedColsSet = new Set()
   const tokopediaDeductionKeys = ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi','voucher','platformFee','freeShippingXtra','promoFee','insuranceFee','shippingDifference','refund']
   const tokopediaDeductionInit = [
     { key: 'biayaLayanan', label: 'Biaya Layanan' },
@@ -4090,6 +4194,20 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
     p.settlementAmountSuccess += ss; p.settlementAmount += ss
     p.marketplaceFees += biayaLayanan + potonganKomisi; p.shippingCost += biayaBebasOngkir; p.refunds += refund
     totalGross += tokopediaRowGross; totalSettlement += ss
+    // Track known columns as processed
+    if (row['Biaya Layanan']) usedColsSet.add('Biaya Layanan')
+    if (row['Biaya Bebas Ongkir']) usedColsSet.add('Biaya Bebas Ongkir')
+    if (row['Potongan Komisi']) usedColsSet.add('Potongan Komisi')
+    if (row['Biaya Transaksi']) usedColsSet.add('Biaya Transaksi')
+    if (row['Nilai Voucher Toko Terpakai (Rp)']) usedColsSet.add('Nilai Voucher Toko Terpakai (Rp)')
+    if (row['Biaya Layanan Power Merchant / Mall (Rp)']) usedColsSet.add('Biaya Layanan Power Merchant / Mall (Rp)')
+    if (row['Biaya Layanan Bebas Ongkir (Rp)']) usedColsSet.add('Biaya Layanan Bebas Ongkir (Rp)')
+    if (row['Biaya Layanan Promo / Cashback (Rp)']) usedColsSet.add('Biaya Layanan Promo / Cashback (Rp)')
+    if (row['Biaya Asuransi Pengiriman (Rp)']) usedColsSet.add('Biaya Asuransi Pengiriman (Rp)')
+    if (row['Selisih Ongkos Kirim (Rp)']) usedColsSet.add('Selisih Ongkos Kirim (Rp)')
+    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
+    if (row['Biaya Pengembalian Barang / Retur (Rp)']) usedColsSet.add('Biaya Pengembalian Barang / Retur (Rp)')
+
     deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
     deductionBreakdownMap['biayaBebasOngkir'].amount += biayaBebasOngkir
     deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
@@ -4100,6 +4218,10 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
     deductionBreakdownMap['promoFee'].amount += Math.abs(biayaPromoCashback)
     deductionBreakdownMap['insuranceFee'].amount += Math.abs(biayaAsuransi)
     deductionBreakdownMap['refund'].amount += Math.abs(biayaRetur)
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
+
     if (selisihOngkir !== 0) {
       shippingDifferenceTotal += Math.abs(selisihOngkir)
       // Simpan detail pesanan selisih ongkir untuk rincian UI dan Excel
@@ -4126,6 +4248,8 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4133,6 +4257,7 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
 function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const usedColsSet = new Set()
   ['potonganKomisi','biayaLayanan','biayaAdmin'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
@@ -4181,14 +4306,25 @@ function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCos
     p.settlementAmountSuccess += ss; p.settlementAmount += ss
     p.marketplaceFees += potonganKomisi + biayaLayanan + biayaAdmin; p.refunds += refund
     totalGross += bukalapakRowGross; totalSettlement += ss
+    // Track known columns as processed
+    if (row['Potongan Komisi']) usedColsSet.add('Potongan Komisi')
+    if (row['Biaya Layanan']) usedColsSet.add('Biaya Layanan')
+    if (row['Biaya Admin']) usedColsSet.add('Biaya Admin')
+    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
+
     deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
     deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
     deductionBreakdownMap['biayaAdmin'].amount += biayaAdmin
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4196,6 +4332,7 @@ function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCos
 function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
+  const usedColsSet = new Set()
   const lazadaDeductionKeys = [
     { key: 'commissionFee', label: 'Commission Fee' },
     { key: 'paymentFee', label: 'Payment Fee' },
@@ -4257,6 +4394,26 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
     orderGroups[orderId].items.push({ productNameRaw: pn, sku, safeQty: sq, itemPrice, commissionFee, paymentFee, shippingFee, refund, totalPayout })
     totalGross += itemPrice
     totalSettlement += totalPayout
+    // Track known columns as processed
+    if (row['Commission Fee']) usedColsSet.add('Commission Fee')
+    if (row['commission fee']) usedColsSet.add('commission fee')
+    if (row['Payment Fee']) usedColsSet.add('Payment Fee')
+    if (row['payment fee']) usedColsSet.add('payment fee')
+    if (mapping.shippingFee && row[mapping.shippingFee] !== undefined) usedColsSet.add(mapping.shippingFee)
+    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) usedColsSet.add(mapping.settlementAmount)
+    if (row['Promotional Charges Vouchers']) usedColsSet.add('Promotional Charges Vouchers')
+    if (row['Promotional Charges Flexi Combo']) usedColsSet.add('Promotional Charges Flexi Combo')
+    if (row['Program Fee LazCoins / Cashback']) usedColsSet.add('Program Fee LazCoins / Cashback')
+    if (row['Sponsored Affiliates Commission']) usedColsSet.add('Sponsored Affiliates Commission')
+    if (row['VAT / PPN Fee']) usedColsSet.add('VAT / PPN Fee')
+    if (row['Program Fee Free Shipping Max']) usedColsSet.add('Program Fee Free Shipping Max')
+    if (row['Shipping Fee Paid by Buyer']) usedColsSet.add('Shipping Fee Paid by Buyer')
+    if (row['Shipping Fee Subsidy by Lazada']) usedColsSet.add('Shipping Fee Subsidy by Lazada')
+    if (row['Shipping Fee Charged by Logistics']) usedColsSet.add('Shipping Fee Charged by Logistics')
+    if (row['Return Shipping Fee']) usedColsSet.add('Return Shipping Fee')
+    if (row['Lost / Damaged Claim Credit']) usedColsSet.add('Lost / Damaged Claim Credit')
+    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
+
     deductionBreakdownMap['commissionFee'].amount += commissionFee
     deductionBreakdownMap['paymentFee'].amount += paymentFee
     deductionBreakdownMap['shippingFee'].amount += shippingFee
@@ -4266,6 +4423,9 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
     deductionBreakdownMap['affiliateFee'].amount += affiliateComm
     deductionBreakdownMap['vatFee'].amount += vatFee
     deductionBreakdownMap['freeShippingFee'].amount += freeShipping
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
     const buyerShipping = row['Shipping Fee Paid by Buyer'] !== undefined ? parseNumberUniversal(row['Shipping Fee Paid by Buyer']) : 0
     const subsidyShipping = row['Shipping Fee Subsidy by Lazada'] !== undefined ? parseNumberUniversal(row['Shipping Fee Subsidy by Lazada']) : 0
     const logisticsShipping = row['Shipping Fee Charged by Logistics'] !== undefined ? parseNumberUniversal(row['Shipping Fee Charged by Logistics']) : 0
@@ -4310,6 +4470,8 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4317,6 +4479,7 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
 function nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const usedColsSet = new Set()
   ['potonganKomisi','biayaLayanan','subsidiOngkir'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
@@ -4365,14 +4528,25 @@ function nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, 
     p.settlementAmountSuccess += ss; p.settlementAmount += ss
     p.marketplaceFees += potonganKomisi + biayaLayanan + subsidiOngkir; p.refunds += refund
     totalGross += blibliRowGross; totalSettlement += ss
+    // Track known columns as processed
+    if (row['Potongan Komisi']) usedColsSet.add('Potongan Komisi')
+    if (row['Biaya Layanan']) usedColsSet.add('Biaya Layanan')
+    if (row['Subsidi Ongkir']) usedColsSet.add('Subsidi Ongkir')
+    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
+
     deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
     deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
     deductionBreakdownMap['subsidiOngkir'].amount += subsidiOngkir
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4380,6 +4554,7 @@ function nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, 
 function nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const usedColsSet = new Set()
   ['commission','paymentFee','fulfillmentFee'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
@@ -4431,14 +4606,28 @@ function nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, 
     p.settlementAmountSuccess += ss; p.settlementAmount += ss
     p.marketplaceFees += commission + paymentFee + fulfillmentFee; p.refunds += refund
     totalGross += zaloraRowGross; totalSettlement += ss
+    // Track known columns as processed
+    if (row['Commission']) usedColsSet.add('Commission')
+    if (row['commission']) usedColsSet.add('commission')
+    if (row['Payment Fee']) usedColsSet.add('Payment Fee')
+    if (row['payment fee']) usedColsSet.add('payment fee')
+    if (row['Fulfillment Fee']) usedColsSet.add('Fulfillment Fee')
+    if (row['fulfillment fee']) usedColsSet.add('fulfillment fee')
+    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
+
     deductionBreakdownMap['commission'].amount += commission
     deductionBreakdownMap['paymentFee'].amount += paymentFee
     deductionBreakdownMap['fulfillmentFee'].amount += fulfillmentFee
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
@@ -4446,6 +4635,7 @@ function nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, 
 function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
+  const usedColsSet = new Set()
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
   let originalIndexCounter = 0
@@ -4476,6 +4666,17 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
     let ss = 0
     if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
     let totalDeductions = 0
+    // Track cost_* columns as processed
+    for (const [key, colName] of Object.entries(mapping)) {
+      if (key.startsWith('cost_') && row[colName] !== undefined) {
+        usedColsSet.add(colName)
+      }
+    }
+    // Track mapping columns as processed
+    for (const colName of Object.values(mapping)) {
+      if (colName && typeof colName === 'string') usedColsSet.add(colName)
+    }
+
     for (const [key, colName] of Object.entries(mapping)) {
       if (key.startsWith('cost_') && row[colName] !== undefined) {
         const val = parseNumberUniversal(row[colName])
@@ -4484,6 +4685,10 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
         deductionBreakdownMap[key].amount += val
       }
     }
+
+    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
+
     totalUnitsSuccess += sq; totalOrders += 1
     const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
     if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
@@ -4501,6 +4706,8 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
+  // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal)
   const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
