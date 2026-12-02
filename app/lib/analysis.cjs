@@ -2649,12 +2649,12 @@ function generateMassUpdateExcel(
       hpp: Math.round(hppValue),
       packingPerUnit: Math.round(packingPerUnit),
       oldProfit: Math.round(oldProfitPerUnit),
-      marginLama: oldPrice > 0 ? Math.round((oldProfitPerUnit / oldPrice) * 1000) / 10 : 0,
-      targetProfitPct: targetProfit * 100,
+      marginLama: oldPrice > 0 ? Number(Math.round((oldProfitPerUnit / oldPrice) * 1000) / 10).toFixed(4) : 0,
+      targetProfitPct: Number((targetProfit * 100).toFixed(4)),
       newPrice: hasHpp ? Math.round(finalRecommendedPrice) : 0,
       priceDiff: Math.round(priceDiff),
       estProfit: Math.round(realProfitPerUnit),
-      estMargin: Math.round(realMarginPercent * 10) / 10,
+      estMargin: Number(Math.round(realMarginPercent * 10) / 10).toFixed(4),
       status: hasHpp ? statusBaru : 'Belum Diisi HPP',
       hasHpp,
     })
@@ -4010,7 +4010,7 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
       [], [], [], [], [], true
     )
   }
-  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
   const tokopediaDeductionKeys = ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi','voucher','platformFee','freeShippingXtra','promoFee','insuranceFee','shippingDifference','refund']
   const tokopediaDeductionInit = [
@@ -4102,13 +4102,31 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
     deductionBreakdownMap['refund'].amount += Math.abs(biayaRetur)
     if (selisihOngkir !== 0) {
       shippingDifferenceTotal += Math.abs(selisihOngkir)
+      // Simpan detail pesanan selisih ongkir untuk rincian UI dan Excel
+      const diffAbs = Math.abs(selisihOngkir)
+      const diffItem = {
+        orderId: orderId || '-',
+        product: pn || '-',
+        sku: sku || '-',
+        resi: '-',
+        difference: diffAbs,
+        shippingDiffSource: 'Selisih Ongkos Kirim',
+        type: 'shipping_difference'
+      }
+      const existingIdx = shippingDifferenceItems.findIndex(
+        (i) => i.orderId === orderId && i.product === pn && i.difference === diffAbs
+      )
+      if (existingIdx === -1) {
+        shippingDifferenceItems.push(diffItem)
+        claims.push(diffItem)
+      }
     }
   }
   let tsd = 0; const soids = new Set()
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
-  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
