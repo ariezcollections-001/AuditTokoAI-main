@@ -4194,9 +4194,21 @@ function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCos
 }
 
 function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
-  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}
-  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0
-  ['commissionFee','paymentFee','shippingFee'].forEach(k => { deductionBreakdownMap[k] = { label: k, amount: 0 } })
+  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
+  const lazadaDeductionKeys = [
+    { key: 'commissionFee', label: 'Commission Fee' },
+    { key: 'paymentFee', label: 'Payment Fee' },
+    { key: 'shippingFee', label: 'Shipping Fee Charged by Logistics' },
+    { key: 'promoVoucherFee', label: 'Promotional Charges Vouchers' },
+    { key: 'promoFlexiFee', label: 'Promotional Charges Flexi Combo' },
+    { key: 'lazCoinsFee', label: 'Program Fee LazCoins / Cashback' },
+    { key: 'affiliateFee', label: 'Sponsored Affiliates Commission' },
+    { key: 'vatFee', label: 'VAT / PPN Fee' },
+    { key: 'freeShippingFee', label: 'Program Fee Free Shipping Max' },
+    { key: 'shippingDifference', label: 'Selisih Ongkos Kirim' }
+  ]
+  for (const k of lazadaDeductionKeys) { deductionBreakdownMap[k.key] = { label: k.label, amount: 0 } }
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderGroups = {}
   for (let ri = 0; ri < rows.length; ri++) {
@@ -4212,9 +4224,16 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
     const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
     let refund = 0
     if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
-    if (os === 'returned' || refund > 0) {
-      totalUnitsReturned += sq; totalRefundCosts += refund
-      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+    let returnShippingFee = 0
+    if (row['Return Shipping Fee'] !== undefined) returnShippingFee = parseNumberUniversal(row['Return Shipping Fee'])
+    const claimCredit = row['Lost / Damaged Claim Credit'] !== undefined ? parseNumberUniversal(row['Lost / Damaged Claim Credit']) : 0
+    if (os === 'returned' || refund > 0 || returnShippingFee !== 0) {
+      totalUnitsReturned += sq; totalRefundCosts += Math.abs(returnShippingFee || refund)
+      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: Math.abs(returnShippingFee || refund), status: 'returned' })
+      continue
+    }
+    if (claimCredit > 0) {
+      totalSettlement += claimCredit
       continue
     }
     let itemPrice = 0
@@ -4227,13 +4246,51 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
     else if (row['payment fee'] !== undefined) paymentFee = parseNumberUniversal(row['payment fee'])
     let shippingFee = 0
     if (mapping.shippingFee && row[mapping.shippingFee] !== undefined) shippingFee = parseNumberUniversal(row[mapping.shippingFee])
+    const totalPayout = mapping.settlementAmount && row[mapping.settlementAmount] !== undefined ? parseNumberUniversal(row[mapping.settlementAmount]) : 0
+    const promoVouchers = row['Promotional Charges Vouchers'] !== undefined ? parseNumberUniversal(row['Promotional Charges Vouchers']) : 0
+    const promoFlexi = row['Promotional Charges Flexi Combo'] !== undefined ? parseNumberUniversal(row['Promotional Charges Flexi Combo']) : 0
+    const lazCoins = row['Program Fee LazCoins / Cashback'] !== undefined ? parseNumberUniversal(row['Program Fee LazCoins / Cashback']) : 0
+    const affiliateComm = row['Sponsored Affiliates Commission'] !== undefined ? parseNumberUniversal(row['Sponsored Affiliates Commission']) : 0
+    const vatFee = row['VAT / PPN Fee'] !== undefined ? parseNumberUniversal(row['VAT / PPN Fee']) : 0
+    const freeShipping = row['Program Fee Free Shipping Max'] !== undefined ? parseNumberUniversal(row['Program Fee Free Shipping Max']) : 0
     if (!orderGroups[orderId]) orderGroups[orderId] = { items: [], orderId }
-    orderGroups[orderId].items.push({ productNameRaw: pn, sku, safeQty: sq, itemPrice, commissionFee, paymentFee, shippingFee, refund })
-    totalGross += (mapping.productPrice ? isRowTotalPriceColumn(mapping.productPrice) : false) ? itemPrice : itemPrice * item.safeQty
-    totalSettlement += itemPrice - commissionFee - paymentFee
+    orderGroups[orderId].items.push({ productNameRaw: pn, sku, safeQty: sq, itemPrice, commissionFee, paymentFee, shippingFee, refund, totalPayout })
+    totalGross += itemPrice
+    totalSettlement += totalPayout
     deductionBreakdownMap['commissionFee'].amount += commissionFee
     deductionBreakdownMap['paymentFee'].amount += paymentFee
     deductionBreakdownMap['shippingFee'].amount += shippingFee
+    deductionBreakdownMap['promoVoucherFee'].amount += promoVouchers
+    deductionBreakdownMap['promoFlexiFee'].amount += promoFlexi
+    deductionBreakdownMap['lazCoinsFee'].amount += lazCoins
+    deductionBreakdownMap['affiliateFee'].amount += affiliateComm
+    deductionBreakdownMap['vatFee'].amount += vatFee
+    deductionBreakdownMap['freeShippingFee'].amount += freeShipping
+    const buyerShipping = row['Shipping Fee Paid by Buyer'] !== undefined ? parseNumberUniversal(row['Shipping Fee Paid by Buyer']) : 0
+    const subsidyShipping = row['Shipping Fee Subsidy by Lazada'] !== undefined ? parseNumberUniversal(row['Shipping Fee Subsidy by Lazada']) : 0
+    const logisticsShipping = row['Shipping Fee Charged by Logistics'] !== undefined ? parseNumberUniversal(row['Shipping Fee Charged by Logistics']) : 0
+    const netShipping = buyerShipping + subsidyShipping - Math.abs(logisticsShipping || shippingFee)
+    if (netShipping < 0) {
+      const diffAmount = Math.abs(netShipping)
+      shippingDifferenceTotal += diffAmount
+      deductionBreakdownMap['shippingDifference'].amount += diffAmount
+      const diffItem = {
+        orderId: orderId || `ORD-${Date.now()}`,
+        product: pn,
+        sku: sku || '-',
+        resi: '-',
+        difference: diffAmount,
+        shippingDiffSource: 'Selisih Ongkos Kirim',
+        type: 'shipping_difference'
+      }
+      const existingIdx = shippingDifferenceItems.findIndex(
+        (i) => i.orderId === orderId && i.product === pn && i.difference === diffAmount
+      )
+      if (existingIdx === -1) {
+        shippingDifferenceItems.push(diffItem)
+        claims.push(diffItem)
+      }
+    }
   }
   for (const [orderId, group] of Object.entries(orderGroups)) {
     totalOrders += 1
@@ -4244,10 +4301,8 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
       const p = products[pk]
       p.orderId = orderId; p.orders += 1
       p.uniqueOrders.add(orderId)
-      const isLazadaPriceTotal = mapping.productPrice ? isRowTotalPriceColumn(mapping.productPrice) : false
-      const lazadaRowGross = isLazadaPriceTotal ? item.itemPrice : item.itemPrice * item.safeQty
-      p.unitsSold += item.safeQty; p.grossRevenue += lazadaRowGross; p.unitsSoldSuccess += item.safeQty
-      p.settlementAmountSuccess += item.itemPrice - item.commissionFee - item.paymentFee; p.settlementAmount += item.itemPrice - item.commissionFee - item.paymentFee
+      p.unitsSold += item.safeQty; p.grossRevenue += item.itemPrice; p.unitsSoldSuccess += item.safeQty
+      p.settlementAmountSuccess += item.totalPayout; p.settlementAmount += item.totalPayout
       p.marketplaceFees += item.commissionFee + item.paymentFee; p.shippingCost += item.shippingFee; p.refunds += item.refund
     }
   }
@@ -4255,7 +4310,7 @@ function nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, 
   for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
   const totalGrossDeductionVal = totalGross - tsd
-  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const summary = { totalGross, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 

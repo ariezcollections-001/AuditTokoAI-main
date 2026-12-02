@@ -15,7 +15,7 @@ import {
   Minimize2,
   Truck,
 } from 'lucide-react'
-import { formatRupiah, formatPercent, calculateRecommendedPrice, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
+import { formatRupiah, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
 import { idbSave, idbLoad, idbRemove } from '../lib/idb'
 import HppInputTable from './HppInputTable'
 import ProfitLeakTable from './ProfitLeakTable'
@@ -67,6 +67,15 @@ export default function ResultsSection({
   const [voucherMessage, setVoucherMessage] = useState('')
   const [voucherMessageType, setVoucherMessageType] = useState(null)
   const [adCostPeriod, setAdCostPeriod] = useState(adCost)
+  const [cardsAnimated, setCardsAnimated] = useState(false)
+  const [numbersAnimated, setNumbersAnimated] = useState(false)
+
+  // Trigger premium card animation on mount (after file upload / refresh)
+  useEffect(() => {
+    const cardTimer = setTimeout(() => setCardsAnimated(true), 100)
+    const numTimer = setTimeout(() => setNumbersAnimated(true), 600)
+    return () => { clearTimeout(cardTimer); clearTimeout(numTimer) }
+  }, [])
   const [isPriceTableZoomed, setIsPriceTableZoomed] = useState(false)
   const netProfitSectionRef = useRef(null)
 
@@ -253,96 +262,66 @@ export default function ResultsSection({
   }
 
 const safePackingCost = isFinite(packingCost) ? packingCost : 0
-const totalOrders = summary?.totalOrders || 0
-const totalSettlement = summary?.settlementAmount || 0
-const totalHpp = summary?.totalHpp || 0
 
 // --- Hitung ulang semua nilai derivatif ketika packingCost atau summary berubah ---
-  const computed = useMemo(() => {
-    if (!summary) return null
+const computed = useMemo(() => {
+  if (!summary) return null
 
-    // Total biaya packing dari penjumlahan per produk di tabel HPP
-    // Rumus: packingPerPcs × qtyTerjual (per unit) untuk setiap produk terjual sukses
-    const totalPackingFromTable = products.reduce((acc, p) => {
-      const packingCostVal = packingCostPerProduct[p.id] || 0
-      const units = Math.max(p.unitsSold || 0, 1)
-      // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual sukses)
-      const totalPackingProduk = packingCostVal * units
-      return acc + totalPackingProduk
-    }, 0)
+  // Total biaya packing dari penjumlahan per produk di tabel HPP
+  const totalBiayaPacking = Object.values(packingCostPerProduct).reduce(
+    (acc, val) => acc + (parseFloat(val) || 0),
+    0
+  )
 
-    // Laba Bersih Sesungguhnya = Total Dana Bersih Cair - Total Modal Internal
-    // (Retur sudah otomatis terpotong di dalam Total Dana Bersih Cair, jangan kurangi lagi di sini)
-    const labaBersih = isFinite(totalSettlement) && isFinite(totalHpp)
-      ? totalSettlement - totalHpp - totalPackingFromTable - adCostPeriod
-      : 0
-    const marginBersih =
-      totalSettlement > 0 ? (labaBersih / totalSettlement) * 100 : 0
+  const labaBersih =
+    (summary?.settlementAmount || 0) -
+    (summary?.totalHpp || 0) -
+    totalBiayaPacking -
+    adCostPeriod
 
-    // Rasio potongan marketplace (global, konsisten dengan analysis.js)
-    // Total Potongan Marketplace = Total Omzet Kotor - Total Dana Bersih Cair (100% akurat)
-    const feeRatio =
-      summary?.totalGross > 0 ? summary.totalGrossDeduction / summary.totalGross : 0.1
+  // Rasio biaya pasar (fee ratio) dari potongan terhadap omzet
+  const feeRatio =
+    summary?.totalGross && summary?.totalGrossDeduction
+      ? Math.abs(summary.totalGrossDeduction) / summary.totalGross
+      : 0.1
 
-    return {
-      labaBersih,
-      marginBersih,
-      feeRatio,
-      totalBiayaPacking: totalPackingFromTable,
+  return { totalBiayaPacking, labaBersih, feeRatio }
+}, [summary, products, packingCostPerProduct, adCostPeriod])
+
+// Validasi audit untuk kartu status
+const auditValidation = useMemo(() => {
+  if (!summary) return null
+
+  const settlement = summary?.settlementAmount || 0
+  const gross = summary?.totalGross || 0
+  const deduction = Math.abs(summary?.totalGrossDeduction || 0)
+
+  const expectedSettlement = gross - deduction
+  const isValid = Math.abs(settlement - expectedSettlement) < 1000
+
+  return {
+    bgColor: isValid ? 'bg-green-50' : 'bg-amber-50',
+    borderColor: isValid ? 'border-emerald-200' : 'border-amber-200',
+    textColor: isValid ? 'text-green-800' : 'text-amber-800',
+    icon: isValid ? <Lock className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />,
+    title: isValid ? 'Saldo Terverifikasi' : 'Perlu Verifikasi',
+    subtitle: isValid ? '100% Cocok dengan File Laporan' : 'Ada Selisih dengan Data Asli',
+    description: isValid
+      ? 'Setiap angka adalah penjumlahan eksak dari baris-baris valid — tidak ada estimasi.'
+      : 'Ada perbedaan antara data file Excel dan perhitungan sistem. Silakan periksa ulang.',
+  }
+}, [summary])
+
+const borderGlowStyle = `
+    .border-glow-animated > * {
+      position: relative;
+      z-index: 1;
     }
-  }, [summary, packingCostPerProduct, products, adCostPeriod])
-
-    
-
-    // 3. Per-baris produk: laba/rugi + harga jual minimal baru yang termasuk biaya packing
-    const productRows = products.map((p) => {
-      const units = Math.max(p.unitsSold || 0, 1)
-      const orders = p.orders || 0
-      const hppTotal = p.hppTotal || 0
-      const hppValue = Number(p.hpp) || 0
-
-      // Selalu hitung packing per pcs (Biaya Packing / Pcs × qty terjual sukses)
-      const packingCostVal = Number(packingCostPerProduct[p.id]) || 0
-      const totalPackingProduk = packingCostVal * units
-
-      // netProfitProduk = settlement - (hpp * units + totalPackingProduk)
-      const safeSettlement = isFinite(p.settlementAmount) ? p.settlementAmount : 0
-      const safeHppTotal = isFinite(hppTotal) ? hppTotal : 0
-      const netProfitProduk = safeSettlement - (safeHppTotal * units + totalPackingProduk)
-
-      // Harga Jual Minimal Baru = (HPP per unit + biaya packing per unit) /
-      //                           (1 - feeRatio - targetProfitRatio), dibulatkan ke atas ke .900
-      // packingCostVal sudah per pcs (input user), jangan bagi lagi dengan qty
-      const packingPerUnit = packingCostVal
-      const effectiveHpp = hppValue
-      const recommendedPrice = calculateRecommendedPrice(
-        effectiveHpp + packingPerUnit,
-        computed?.feeRatio ?? 0,
-        targetProfit
-      )
-
-      // Harga jual lama (saat ini) sebagai pembanding
-      const currentPrice =
-        p.productPrice > 0
-          ? p.productPrice / units
-          : p.unitsSold > 0
-          ? p.grossRevenue / p.unitsSold
-          : 0
-      const priceDiff = recommendedPrice - currentPrice
-
-      return {
-        ...p,
-        netProfitProduk,
-        recommendedPrice: recommendedPrice !== null ? recommendedPrice : 0,
-        currentPrice: isFinite(currentPrice) ? currentPrice : 0,
-        priceDiff: isFinite(priceDiff) ? priceDiff : 0,
-      }
-    })
-
-
+  `;
 
   return (
     <section className={`bg-gray-50 ${adminConfig?.bannerEnabled === true ? 'md:py-3' : 'md:py-6'}`}>
+      <style>{borderGlowStyle}</style>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* ============================================================
            LANGKAH 1 — RINCIAN DANA & PECAHAN POTONGAN MARKETPLACE
@@ -358,46 +337,46 @@ const totalHpp = summary?.totalHpp || 0
 
         {/* Langkah 1 — Kartu Ringkasan Dana */}
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-8">
-          <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+          <div className={`bg-white rounded-xl p-6 border border-gray-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.1s' }}>
             <div className="flex items-center gap-3 mb-3">
               <DollarSign className="w-5 h-5 text-blue-600" />
               <h3 className="font-semibold text-gray-900">Total Omzet Kotor</h3>
             </div>
-            <p className="text-3xl font-bold text-blue-900">
+            <p className={`text-3xl font-bold text-blue-900 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.6s' }}>
               {formatRupiah(summary?.totalGross || 0)}
             </p>
             <p className="text-sm text-gray-500">Harga jual dari file Excel (Sebelum potongan)</p>
           </div>
-          <div className="bg-white rounded-xl p-6 border border-red-200 shadow-sm">
+          <div className={`bg-white rounded-xl p-6 border border-red-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
             <div className="flex items-center gap-3 mb-3">
               <TrendingDown className="w-5 h-5 text-red-600" />
               <h3 className="font-semibold text-gray-900">− Total Potongan Marketplace</h3>
             </div>
-            <p className="text-3xl font-bold text-red-700">
+            <p className={`text-3xl font-bold text-red-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.7s' }}>
               {formatRupiah(summary?.totalGrossDeduction || 0)}
             </p>
             <p className="text-sm text-gray-500">Total selisih Omzet Kotor − Dana Bersih Cair</p>
           </div>
-          <div className="bg-white rounded-xl p-6 border border-emerald-200 shadow-sm">
+          <div className={`bg-white rounded-xl p-6 border border-emerald-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.3s' }}>
             <div className="flex items-center gap-3 mb-3">
               <AlertTriangle className="w-5 h-5 text-emerald-600" />
               <h3 className="font-semibold text-gray-900">= Total Dana Bersih Cair</h3>
             </div>
-            <p className="text-3xl font-bold text-emerald-700">
+            <p className={`text-3xl font-bold text-emerald-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.8s' }}>
               {formatRupiah(summary?.settlementAmount || 0)}
             </p>
             <p className="text-sm text-gray-500">Uang bersih yang masuk ke saldo penjual</p>
           </div>
-          <div className="bg-green-50 border border-green-200 rounded-xl p-6 shadow-sm">
+          <div className={`${auditValidation?.bgColor || 'bg-green-50'} rounded-xl p-6 ${auditValidation?.borderColor || 'border-emerald-200'} border shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.4s' }}>
             <div className="flex items-center gap-2 mb-3">
-              <span className="w-5 h-5 text-green-600">✓</span>
-              <h3 className="font-semibold text-gray-900">Saldo Terverifikasi</h3>
+              {auditValidation?.icon}
+              <h3 className="font-semibold text-gray-900">{auditValidation?.title || 'Saldo Terverifikasi'}</h3>
             </div>
-            <p className="text-sm font-medium text-green-800">
-              100% Cocok dengan File Laporan
+            <p className={`text-sm font-medium ${auditValidation?.textColor || 'text-green-800'}`}>
+              {auditValidation?.subtitle || '100% Cocok dengan File Laporan'}
             </p>
-            <p className="text-xs text-green-600 mt-1">
-              Setiap angka adalah penjumlahan eksak dari baris-baris valid — tidak ada estimasi.
+            <p className={`text-xs ${auditValidation?.textColor || 'text-green-600'} mt-1`}>
+              {auditValidation?.description || 'Setiap angka adalah penjumlahan eksak dari baris-baris valid — tidak ada estimasi.'}
             </p>
           </div>
         </div>
@@ -444,12 +423,41 @@ const totalHpp = summary?.totalHpp || 0
                         </tr>
                       )
                     })
-                ) : (
-                  <tr>
-                    <td colSpan="3" className="px-4 py-8 text-center text-gray-400 text-sm">
-                      Tidak ditemukan komponen potongan marketplace pada format laporan ini.
-                    </td>
-                  </tr>
+                ) : null}
+                {/* Baris "Lainnya" untuk menampilkan potongan yang tidak teridentifikasi secara individual
+                   namun masih ikut menyusut dalam totalGrossDeduction (totalGross - settlementAmount) */}
+                {(summary?.totalGrossDeduction || 0) > 0 && (
+                  <>
+                    {summary?.deductionBreakdown?.length > 0 ? (
+                      <>
+                        {(() => {
+                          const shownSum = summary.deductionBreakdown
+                            .filter((item) => item.amount > 0)
+                            .filter((item) => !isNonFinancialColumn(item.label))
+                            .reduce((acc, item) => acc + Math.abs(item.amount || 0), 0)
+                          const totalDeduction = Math.abs(summary?.totalGrossDeduction || 0)
+                          const diff = totalDeduction - shownSum
+                          if (diff > 1000) {
+                            const pct = summary?.totalGross ? ((diff / summary.totalGross) * 100) : 0
+                            return (
+                              <tr key="deduction_lainnya">
+                                <td className="px-4 py-3 text-left text-gray-800 font-medium">
+                                  Lainnya / Tidak Teridentifikasi
+                                </td>
+                                <td className="px-4 py-3 text-right text-red-600 font-semibold">
+                                  -{formatRupiah(diff)}
+                                </td>
+                                <td className="px-4 py-3 text-right text-gray-500 text-xs">
+                                  {pct.toFixed(1)}%
+                                </td>
+                              </tr>
+                            )
+                          }
+                          return null
+                        })()}
+                      </>
+                    ) : null}
+                  </>
                 )}
                 <tr className="bg-gray-50 font-bold border-t border-gray-200">
                   <td className="px-4 py-3 text-left text-gray-800">Total Potongan Marketplace</td>
@@ -464,8 +472,9 @@ const totalHpp = summary?.totalHpp || 0
             </table>
           </div>
           <p className="text-xs text-gray-500 mt-2">
-            Jika suatu komponen (seperti Selisih Ongkir atau Retur) tidak muncul di atas, berarti
-            kolom tersebut tidak ada pada format file Excel Anda (nilai Rp 0).
+            Jika ada baris "Lainnya / Tidak Teridentifikasi", berarti terdapat potongan
+            dalam file Excel yang tidak dapat dipetakan ke kolom spesifik namun masih
+            ikut menyusut dalam Total Potongan Marketplace (Omzet Kotor − Dana Bersih Cair).
           </p>
         </div>
 
@@ -1018,4 +1027,6 @@ const totalHpp = summary?.totalHpp || 0
     </section>
   )
 }
+
+
 
