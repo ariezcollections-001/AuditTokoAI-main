@@ -176,19 +176,21 @@ function HppInputTable({
                               <>
                                 {hppValue > 0 ? (
                                   <>
-                                    <span className={`${statusBaru === 'Rugi' ? 'text-red-600' : statusBaru === 'Margin Tipis' ? 'text-amber-600' : 'text-slate-800'}`}>{formatRupiah(netProfitProduk)}</span><br />
-                                    <span className={`text-[10px] ${netProfitProduk > 0 ? 'text-emerald-600' : netProfitProduk < 0 ? 'text-red-600' : 'text-gray-500'} font-medium`}>{netProfitProduk > 0 ? '+' : netProfitProduk < 0 ? '−' : ''}{formatRupiah(Math.abs(netProfitProduk / units))} / pcs</span>
-                                  </>
-                                ) : (
-                                  <span className="text-[10px] text-gray-500 font-medium">Isi Modal HPP (dan Biaya Packing jika ada) untuk melihat laba/rugi</span>
-                                )}
-                                {hppValue > 0 && (
-                                  <>
-                                    <br />
+                                    {/* Baris 1: Nilai Per Unit */}
+                                    <span className={`font-bold whitespace-nowrap ${netProfitProduk > 0 ? 'text-emerald-700' : netProfitProduk < 0 ? 'text-red-600' : 'text-amber-700'}`}>
+                                      {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : 'Rp 0 / pcs'}
+                                    </span><br />
+                                    {/* Baris 2: Nilai Total Sesuai Unit Terjual */}
+                                    <span className={`text-[10px] text-gray-600 whitespace-nowrap`}>
+                                      {netProfitProduk > 0 ? `Total Laba (${units} pcs): ${formatRupiah(Math.round(netProfitProduk))}` : netProfitProduk < 0 ? `Total Rugi (${units} pcs): -${formatRupiah(Math.abs(Math.round(netProfitProduk)))}` : `Total Rp 0 (${units} pcs)`}
+                                    </span><br />
+                                    {/* Baris 3: Lencana Status */}
                                     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusColor}`}>
                                       {statusBaru}
                                     </span>
                                   </>
+                                ) : (
+                                  <span className="text-[10px] text-gray-500 font-medium">Isi Modal HPP (dan Biaya Packing jika ada) untuk melihat laba/rugi</span>
                                 )}
                               </>
                             ) : (
@@ -366,26 +368,23 @@ function HppInputTable({
                         <>
                           {hppValue > 0 ? (
                             <>
-                              <span className={`${statusBaru === 'Rugi' ? 'text-red-600' : statusBaru === 'Margin Tipis' ? 'text-amber-600' : 'text-slate-800'}`}>
-                                {formatRupiah(netProfitProduk)}
-                              </span>
-                              <br />
-                              <span className={`text-[10px] ${netProfitProduk > 0 ? 'text-emerald-600' : netProfitProduk < 0 ? 'text-red-600' : 'text-gray-500'} font-medium`}>
-                                {netProfitProduk > 0 ? '+' : netProfitProduk < 0 ? '−' : ''}{formatRupiah(Math.abs(netProfitProduk / units))} / pcs
+                              {/* Baris 1: Nilai Per Unit */}
+                              <span className={`font-bold whitespace-nowrap ${netProfitProduk > 0 ? 'text-emerald-700' : netProfitProduk < 0 ? 'text-red-600' : 'text-amber-700'}`}>
+                                {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : 'Rp 0 / pcs'}
+                              </span><br />
+                              {/* Baris 2: Nilai Total Sesuai Unit Terjual */}
+                              <span className={`text-[10px] text-gray-600 whitespace-nowrap`}>
+                                {netProfitProduk > 0 ? `Total Laba (${units} pcs): ${formatRupiah(Math.round(netProfitProduk))}` : netProfitProduk < 0 ? `Total Rugi (${units} pcs): -${formatRupiah(Math.abs(Math.round(netProfitProduk)))}` : `Total Rp 0 (${units} pcs)`}
+                              </span><br />
+                              {/* Baris 3: Lencana Status */}
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusColor}`}>
+                                {statusBaru}
                               </span>
                             </>
                           ) : (
                             <span className="text-[10px] text-gray-500 font-medium">
                               Isi Modal HPP (dan Biaya Packing jika ada) untuk melihat laba/rugi
                             </span>
-                          )}
-                          {hppValue > 0 && (
-                            <>
-                              <br />
-                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusColor}`}>
-                                {statusBaru}
-                              </span>
-                            </>
                           )}
                         </>
                       ) : (
