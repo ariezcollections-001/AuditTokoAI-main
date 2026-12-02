@@ -30,6 +30,11 @@ function HppInputTable({
     return () => window.removeEventListener('keydown', handleEsc)
   }, [isZoomed])
 
+  // ============================================================================
+  // Normalisasi nilai untuk controlled input (hindari reset saat toggle zoom)
+  // ============================================================================
+  const normalizeInputValue = (val) => (val === '' || val === 0 || !val ? '' : val)
+
   const handleHppChange = (productId, value) => {
     // Izinkan string kosong (input dikosongkan), konversi ke angka hanya saat kalkulasi di parent
     onHppChange(productId, value === '' ? '' : value)
@@ -56,7 +61,7 @@ function HppInputTable({
                 <label className="text-xs text-red-700 font-medium leading-none">Total Biaya Iklan / Ads (Rp)</label>
                 <span className="text-red-700 text-xs font-medium leading-none">Rp</span>
                 <input
-                  defaultValue={adCostPeriod > 0 ? String(adCostPeriod) : ''}
+                  value={normalizeInputValue(adCostPeriod)}
                   onChange={(e) => {
                     const raw = e.target.value.replace(/[^0-9]/g, '')
                     const val = raw ? parseInt(raw) : 0
@@ -139,10 +144,10 @@ function HppInputTable({
                           </div>
                         </td>
                         <td className="px-6 py-3 text-right">
-                          <input type="number" defaultValue={p.hpp > 0 ? String(p.hpp) : ''} onChange={(e) => handleHppChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" min="0" step="100" placeholder="0" />
+                          <input type="number" value={normalizeInputValue(p.hpp)} onChange={(e) => handleHppChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" min="0" step="100" placeholder="0" />
                         </td>
                         <td className="px-6 py-3 text-right">
-                          <input type="number" defaultValue={packingCostVal > 0 ? String(packingCostVal) : ''} onChange={(e) => handlePackingCostChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" min="0" step="100" placeholder="0" />
+                          <input type="number" value={normalizeInputValue(packingCostVal)} onChange={(e) => handlePackingCostChange(p.id, e.target.value)} className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" min="0" step="100" placeholder="0" />
                         </td>
                         <td className="px-6 py-3 text-right font-semibold">
                           <div className="text-right">
@@ -199,7 +204,7 @@ function HppInputTable({
               <div className="flex items-center gap-2">
                 <span className="text-red-700 text-sm">Rp</span>
                 <input
-                  defaultValue={adCostPeriod > 0 ? String(adCostPeriod) : ''}
+                  value={normalizeInputValue(adCostPeriod)}
                   onChange={(e) => {
                     const raw = e.target.value.replace(/[^0-9]/g, '')
                     const val = raw ? parseInt(raw) : 0
@@ -312,7 +317,7 @@ function HppInputTable({
                   <td className="px-6 py-4 text-right">
                     <input
                       type="number"
-                      defaultValue={p.hpp > 0 ? String(p.hpp) : ''}
+                      value={normalizeInputValue(p.hpp)}
                       onChange={(e) => handleHppChange(p.id, e.target.value)}
                       className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm"
                       min="0"
@@ -324,7 +329,7 @@ function HppInputTable({
                   <td className="px-6 py-4 text-right">
                     <input
                       type="number"
-                      defaultValue={packingCostVal > 0 ? String(packingCostVal) : ''}
+                      value={normalizeInputValue(packingCostVal)}
                       onChange={(e) => handlePackingCostChange(p.id, e.target.value)}
                       className="w-24 px-3 py-2 text-right bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
                       min="0"
@@ -470,15 +475,4 @@ function HppInputTable({
   )
 }
 
-export default React.memo(HppInputTable, (prev, next) => {
-  // Hindari re-render jika semua props relevan sama referensinya (cegah input HPP hilang saat zoom/adCost berubah)
-  if (prev.products !== next.products) return false
-  if (prev.adCostPeriod !== next.adCostPeriod) return false
-  if (prev.packingCost !== next.packingCost) return false
-  if (prev.isPaid !== next.isPaid) return false
-  if (prev.returnedOrders !== next.returnedOrders) return false
-  if (prev.isZoomed !== next.isZoomed) return false
-  // packingCostPerProduct diubah pengguna — harus triggers re-render
-  if (prev.packingCostPerProduct !== next.packingCostPerProduct) return false
-  return true
-})
+export default HppInputTable

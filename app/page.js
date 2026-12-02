@@ -1150,7 +1150,7 @@ export default function Home() {
   // Reset semua input manual (HPP, Packing, Iklan) ke default dan simpan ke IndexedDB
   const handleResetAllInputs = useCallback(async () => {
     const nextHpp = {}
-    const nextPackingCost = 2000
+    const nextPackingCost = 0
     const nextPackingCostPerProduct = {}
     const nextAdCost = 0
 
