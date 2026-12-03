@@ -122,6 +122,16 @@ export default function UploadSection({
     if (!pendingRecords || !pendingHeaders) return
     const { mapping: autoMapping } = smartMapHeaders(pendingHeaders, marketplace)
 
+    // Validasi kolom wajib sebelum boleh melewati (skip) manual mapping
+    const missingRequired = []
+    if (!autoMapping.productPrice) missingRequired.push('Harga Jual / Omzet Kotor (productPrice)')
+    if (!autoMapping.settlementAmount) missingRequired.push('Total Dana Bersih Cair (settlementAmount)')
+
+    if (missingRequired.length > 0) {
+      setError(`Kolom wajib belum terdeteksi otomatis: ${missingRequired.join(', ')}. Silakan pilih kolom di dropdown di atas sebelum melanjutkan.`)
+      return
+    }
+
     setMappingInfo({
       headers: pendingHeaders,
       mapping: autoMapping,
@@ -264,6 +274,16 @@ export default function UploadSection({
       setError(err.message || NON_EXCEL_WARNING_MESSAGE)
       setIsProcessing(false)
     }
+  }
+
+  // Hitung apakah tombol "Lewati" boleh ditekan: kolom wajib (productPrice & settlementAmount)
+  // harus sudah terpetakan oleh auto-mapping, agar hasil audit tidak Rp 0.
+  // pendingHeaders masih null sebelum ada file yang diunggah, jadi jaga-jaga dulu
+  // agar smartMapHeaders (yang memanggil .map pada header) tidak melempar error.
+  let canSkipManual = false
+  if (pendingHeaders) {
+    const { mapping: autoMappingForSkip } = smartMapHeaders(pendingHeaders, marketplace)
+    canSkipManual = !!autoMappingForSkip.productPrice && !!autoMappingForSkip.settlementAmount
   }
 
   return (
@@ -426,9 +446,17 @@ export default function UploadSection({
                 <div className="mt-4 flex items-center justify-between gap-3">
                   <button
                     onClick={handleSkipManualMapping}
-                    className="flex-1 px-4 py-2 bg-white text-slate-600 border border-slate-300 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
+                    disabled={!canSkipManual}
+                    className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      !canSkipManual
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'
+                    }`}
                   >
                     Lewati (gunakan otomatis saja)
+                    {!canSkipManual && (
+                      <span className="ml-2 text-xs text-slate-400" title="Kolom Harga Jual dan Total Dana Cair wajib terpilih">⚠</span>
+                    )}
                   </button>
                   <button
                     onClick={handleConfirmManualMapping}

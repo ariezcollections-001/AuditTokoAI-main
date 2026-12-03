@@ -1121,9 +1121,11 @@ export default function Home() {
         return
       }
 
-      const next = { ...hppInputs, [productKey]: newHpp }
-
-      setHppInputs(next)
+      let next
+      setHppInputs(prev => {
+        next = { ...prev, [productKey]: newHpp }
+        return next
+      })
       if (activeHistoryId) {
         handleUpdateHistory(activeHistoryId, { hppMap: next, isPaid: true })
       }
@@ -1144,7 +1146,7 @@ export default function Home() {
         setAnalysisResult(normalizeAnalysisResult(result))
       }
     },
-    [activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit, packingCost, hppInputs]
+    [activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit, packingCost, packingCostPerProduct, hppInputs]
   )
 
   // Reset semua input manual (HPP, Packing, Iklan) ke default dan simpan ke IndexedDB

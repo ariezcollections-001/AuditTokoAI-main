@@ -136,7 +136,8 @@ export default function ResultsSection({
       fileName,
       marketplace,
       returnedOrders,
-      summary?.shippingDifferenceItems
+      summary?.shippingDifferenceItems,
+      summary?.logisticsClaimItems
     )
     const blob = new Blob([buf], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -267,11 +268,8 @@ const safePackingCost = isFinite(packingCost) ? packingCost : 0
 const computed = useMemo(() => {
   if (!summary) return null
 
-  // Total biaya packing dari penjumlahan per produk di tabel HPP
-  const totalBiayaPacking = Object.values(packingCostPerProduct).reduce(
-    (acc, val) => acc + (parseFloat(val) || 0),
-    0
-  )
+  // Total biaya packing dari summary (sudah dikalikan qty terjual per produk di normalizeProduct)
+  const totalBiayaPacking = Number(summary?.totalPacking || 0)
 
   const labaBersih =
     (summary?.settlementAmount || 0) -
@@ -295,13 +293,15 @@ const auditValidation = useMemo(() => {
   const settlement = summary?.settlementAmount || 0
   const gross = summary?.totalGross || 0
   const deduction = Math.abs(summary?.totalGrossDeduction || 0)
+  const logisticsClaim = summary?.logisticsClaimTotal || 0
 
-  const expectedSettlement = gross - deduction
+  // Dengan klaim logistik: Omzet - Potongan + Klaim === Dana Cair
+  const expectedSettlement = gross - deduction + logisticsClaim
   const isValid = Math.abs(settlement - expectedSettlement) < 1000
 
   return {
     bgColor: isValid ? 'bg-green-50' : 'bg-amber-50',
-    borderColor: isValid ? 'border-emerald-200' : 'border-amber-200',
+    borderColor: isValid ? 'border-emerald-400' : 'border-amber-400',
     textColor: isValid ? 'text-green-800' : 'text-amber-800',
     icon: isValid ? <Lock className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />,
     title: isValid ? 'Saldo Terverifikasi' : 'Perlu Verifikasi',
@@ -337,7 +337,7 @@ const borderGlowStyle = `
 
         {/* Langkah 1 — Kartu Ringkasan Dana */}
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-8">
-          <div className={`bg-white rounded-xl p-6 border border-gray-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.1s' }}>
+          <div className={`bg-white rounded-xl p-6 border border-blue-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.1s' }}>
             <div className="flex items-center gap-3 mb-3">
               <DollarSign className="w-5 h-5 text-blue-600" />
               <h3 className="font-semibold text-gray-900">Total Omzet Kotor</h3>
@@ -347,7 +347,7 @@ const borderGlowStyle = `
             </p>
             <p className="text-sm text-gray-500">Harga jual dari file Excel (Sebelum potongan)</p>
           </div>
-          <div className={`bg-white rounded-xl p-6 border border-red-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
+          <div className={`bg-white rounded-xl p-6 border border-red-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
             <div className="flex items-center gap-3 mb-3">
               <TrendingDown className="w-5 h-5 text-red-600" />
               <h3 className="font-semibold text-gray-900">− Total Potongan Marketplace</h3>
@@ -355,9 +355,9 @@ const borderGlowStyle = `
             <p className={`text-3xl font-bold text-red-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.7s' }}>
               {formatRupiah(summary?.totalGrossDeduction || 0)}
             </p>
-            <p className="text-sm text-gray-500">Total selisih Omzet Kotor − Dana Bersih Cair</p>
+            <p className="text-sm text-gray-500">Total komisi, biaya, dan potongan marketplace</p>
           </div>
-          <div className={`bg-white rounded-xl p-6 border border-emerald-200 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.3s' }}>
+          <div className={`bg-white rounded-xl p-6 border border-emerald-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.3s' }}>
             <div className="flex items-center gap-3 mb-3">
               <AlertTriangle className="w-5 h-5 text-emerald-600" />
               <h3 className="font-semibold text-gray-900">= Total Dana Bersih Cair</h3>
@@ -381,6 +381,21 @@ const borderGlowStyle = `
           </div>
         </div>
 
+        {/* Banner Info Klaim Ganti Rugi Logistik (Area Gratis) */}
+        {summary?.logisticsClaimTotal && summary?.logisticsClaimTotal > 0 && (
+          <div className="mb-8 bg-orange-100 border border-orange-400 rounded-2xl p-5 sm:p-6 shadow-lg animate-pulse">
+            <div className="flex items-start gap-4">
+              <AlertTriangle className="w-7 h-7 text-orange-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-orange-900 text-base">Terdeteksi Dana Klaim Ganti Rugi Logistik</p>
+                <p className="text-orange-700 text-sm font-semibold mt-1">
+                  +{formatRupiah(summary.logisticsClaimTotal)} sudah masuk ke Total Dana Bersih Cair
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Langkah 1 — Tabel Pecahan Potongan per Kolom Asli */}
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
@@ -396,9 +411,9 @@ const borderGlowStyle = `
             <table className="w-full text-sm">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Kolom Biaya (Asli dari Excel)</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase">Total Rupiah</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase">% dari Omzet</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-600 uppercase">Kolom Biaya (Asli dari Excel)</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 uppercase">Total Rupiah</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 uppercase">% dari Omzet</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -459,8 +474,8 @@ const borderGlowStyle = `
                     ) : null}
                   </>
                 )}
-                <tr className="bg-gray-50 font-bold border-t border-gray-200">
-                  <td className="px-4 py-3 text-left text-gray-800">Total Potongan Marketplace</td>
+                <tr className="bg-emerald-50 font-bold border-t border-emerald-200">
+                  <td className="px-4 py-3 text-left text-emerald-800">Total Potongan Marketplace</td>
                   <td className="px-4 py-3 text-right text-red-700 font-semibold">
                     -{formatRupiah(Math.abs(summary?.totalGrossDeduction || 0))}
                   </td>
@@ -640,6 +655,13 @@ const borderGlowStyle = `
               <p className="text-sm font-bold text-red-200">{formatRupiah(summary?.shippingDifferenceTotal ?? 0)}</p>
               <p className="text-[10px] text-emerald-100">Sudah terpotong otomatis di Dana Bersih Cair</p>
             </div>
+            {summary?.logisticsClaimTotal && summary?.logisticsClaimTotal > 0 && (
+              <div>
+                <p className="text-emerald-200 text-xs">Info: Klaim Ganti Rugi Logistik</p>
+                <p className="text-sm font-bold text-red-200">+{formatRupiah(summary.logisticsClaimTotal)}</p>
+                <p className="text-[10px] text-emerald-100">Sudah termasuk di Dana Bersih Cair</p>
+              </div>
+            )}
             <div>
               <p className="text-emerald-200 text-xs">= Laba Bersih Sesungguhnya</p>
               <p className="text-sm font-bold">{formatRupiah(computed?.labaBersih ?? 0)}</p>
@@ -879,6 +901,52 @@ const borderGlowStyle = `
                             .filter((c) => (c.difference || 0) > 0)
                             .reduce((acc, c) => acc + (c.difference || 0), 0)
                         )}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+            {/* === RINCIAN KLAIM GANTI RUGI LOGISTIK (DANA MASUK) === */}
+            {(summary?.logisticsClaimItems?.length || 0) > 0 && (
+              <div className="mt-8 shrink-0 border border-emerald-200 bg-emerald-50/40 rounded-xl p-4 sm:p-6">
+                <div className="flex items-center gap-2 mb-3">
+                  <AlertTriangle className="w-5 h-5 text-emerald-600" />
+                  <h4 className="font-bold text-emerald-700">🟢 Rincian Klaim Ganti Rugi Logistik (Dana Masuk)</h4>
+                </div>
+                <p className="text-sm text-gray-600 mb-3">
+                  Semua transaksi klaim ganti rugi logistik (barang hilang/rusak) yang sudah masuk ke saldo penjual.
+                </p>
+                <table className="w-full text-sm border border-emerald-200">
+                  <thead className="bg-emerald-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase border-b border-emerald-200">No. Pesanan</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase border-b border-emerald-200">Produk</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase border-b border-emerald-200">SKU</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase border-b border-emerald-200">Status / Keterangan</th>
+                      <th className="px-4 py-3 text-right text-xs font-semibold text-emerald-700 uppercase border-b border-emerald-200">Nominal Klaim (Rp)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-emerald-100">
+                    {summary.logisticsClaimItems.map((c, idx) => (
+                      <tr key={`klaim-${idx}`}>
+                        <td className="px-4 py-3 text-gray-900 font-medium">{c.orderId || '-'}</td>
+                        <td className="px-4 py-3 text-gray-600">{c.product || '-'}</td>
+                        <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
+                        <td className="px-4 py-3 text-gray-600">{c.status || '-'}</td>
+                        <td className="px-4 py-3 text-right text-emerald-600 font-semibold">
+                          {formatRupiah(c.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-emerald-100 font-bold border-t border-emerald-300">
+                      <td className="px-4 py-3 text-left text-emerald-800" colSpan="4">
+                        Total Klaim Logistik
+                      </td>
+                      <td className="px-4 py-3 text-right text-emerald-800">
+                        {formatRupiah(summary.logisticsClaimTotal || 0)}
                       </td>
                     </tr>
                   </tfoot>
