@@ -7,6 +7,7 @@ import {
   smartMapHeaders,
   normalizeHeader,
   calculateAnalysis,
+  detectMarketplace,
   parseHppFile,
   validateExcelFile,
   NON_EXCEL_WARNING_MESSAGE,
@@ -73,7 +74,9 @@ export default function UploadSection({
   const handleConfirmManualMapping = async () => {
     if (!pendingRecords || !pendingHeaders) return
     // Gabungkan mapping otomatis dengan mapping manual
-    const { mapping: autoMapping } = smartMapHeaders(pendingHeaders, marketplace)
+    const detectedMp = detectMarketplace(pendingHeaders || [])
+    const effMp = detectedMp && detectedMp !== 'generic' ? detectedMp : marketplace
+    const { mapping: autoMapping } = smartMapHeaders(pendingHeaders, effMp)
     const mergedMapping = { ...autoMapping }
 
     // Masukkan mapping manual ke dalam mergedMapping
@@ -120,7 +123,9 @@ export default function UploadSection({
 
   const handleSkipManualMapping = async () => {
     if (!pendingRecords || !pendingHeaders) return
-    const { mapping: autoMapping } = smartMapHeaders(pendingHeaders, marketplace)
+    const detectedMp = detectMarketplace(pendingHeaders || [])
+    const effMp = detectedMp && detectedMp !== 'generic' ? detectedMp : marketplace
+    const { mapping: autoMapping } = smartMapHeaders(pendingHeaders, effMp)
 
     // Validasi kolom wajib sebelum boleh melewati (skip) manual mapping
     const missingRequired = []
@@ -210,7 +215,19 @@ export default function UploadSection({
         return
       }
       
-      const { mapping, requiredColumnConfidence } = smartMapHeaders(headers, marketplace)
+      // === Deteksi platform dari header file (auto-detect marketplace) ===
+      // Untuk Blibli dan marketplace lainnya, gunakan hasil deteksi alih-alih
+      // prop marketplace ('auto') agar kolom Blibli langsung ter-alias dengan benar.
+      const detectedMarketplace = detectMarketplace(headers || [])
+      const effectiveMarketplace =
+        detectedMarketplace && detectedMarketplace !== 'generic'
+          ? detectedMarketplace
+          : marketplace
+
+      const { mapping, requiredColumnConfidence } = smartMapHeaders(
+        headers,
+        effectiveMarketplace
+      )
 
       // === Strict Confidence Check: kolom wajib (productPrice & settlementAmount) ===
       // Jika skor keyakinan untuk Omzet Kotor atau Dana Bersih Cair di bawah 80,
@@ -220,15 +237,32 @@ export default function UploadSection({
         (requiredColumnConfidence.productPrice !== undefined && requiredColumnConfidence.productPrice < 80) ||
         (requiredColumnConfidence.settlementAmount !== undefined && requiredColumnConfidence.settlementAmount < 80)
 
-      // === Zero-Safety Trigger: jangan biarkan halaman hasil Rp 0 tercapai ===
+      // === Zero-Safety Trigger: untuk platform yang terdeteksi (bukan generic/auto),
+      // langsung lanjutkan analisis karena dispatchParseReport di page.js akan
+      // menggunakan native parser yang tepat (nativeParseBlibli untuk Blibli).
+      // Hanya jalankan calculateAnalysis untuk marketplace 'generic' atau 'auto'.
       let totalGross = 0
       let settlementAmount = 0
-      if (records.length > 0) {
-        const { summary } = calculateAnalysis(records, mapping, {}, marketplace)
+      const isKnownMarketplace =
+        effectiveMarketplace !== 'generic' && effectiveMarketplace !== 'auto'
+
+      if (records.length > 0 && !isKnownMarketplace) {
+        const { summary } = calculateAnalysis(
+          records,
+          mapping,
+          {},
+          effectiveMarketplace
+        )
         totalGross = summary.totalGross || 0
         settlementAmount = summary.settlementAmount || 0
       }
-      if (records.length > 0 && (requiredConfidenceBelowThreshold || totalGross <= 0 || settlementAmount <= 0)) {
+      if (
+        records.length > 0 &&
+        !isKnownMarketplace &&
+        (requiredConfidenceBelowThreshold ||
+          totalGross <= 0 ||
+          settlementAmount <= 0)
+      ) {
         setPendingRecords(records)
         setPendingHeaders(headers)
         // Semua header tersedia agar pengguna dapat memilih ulang semua kolom
@@ -282,7 +316,9 @@ export default function UploadSection({
   // agar smartMapHeaders (yang memanggil .map pada header) tidak melempar error.
   let canSkipManual = false
   if (pendingHeaders) {
-    const { mapping: autoMappingForSkip } = smartMapHeaders(pendingHeaders, marketplace)
+    const detectedMpSkip = detectMarketplace(pendingHeaders || [])
+    const effMpSkip = detectedMpSkip && detectedMpSkip !== 'generic' ? detectedMpSkip : marketplace
+    const { mapping: autoMappingForSkip } = smartMapHeaders(pendingHeaders, effMpSkip)
     canSkipManual = !!autoMappingForSkip.productPrice && !!autoMappingForSkip.settlementAmount
   }
 

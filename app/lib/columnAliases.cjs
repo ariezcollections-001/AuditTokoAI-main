@@ -87,8 +87,8 @@ _add('orderId', [
   'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia',
   'order id lazada', 'order id bukalapak', 'invoice no', 'order reference', 'referensi pesanan',
   'id tagihan', 'nomor tagihan', 'total harga', 'harga total', 'grand total', 'total bayar',
-  // Alias Blibli (Nomor Pesanan)
-  'nomor pesanan blibli',
+  // Alias Blibli (Nomor Pesanan / Paket)
+  'nomor pesanan blibli', 'no. paket', 'package no', 'no paket', 'merchant code',
   // Alias Zalora (Order Number / No)
   'order number zalora', 'order no zalora'
 ])
@@ -99,8 +99,8 @@ _add('status', [
   'status penyelesaian', 'status pengiriman', 'status pembayaran', 'order status',
   'transaction status', 'settlement status', 'delivery status',
   'keterangan pesanan', 'keterangan transaksi', 'kondisi pesanan', 'state', 'order state',
-  // Alias Blibli Status
-  'terkirim', 'delivered', 'settled', 'pengembalian', 'returned', 'dibatalkan', 'cancelled',
+  // Alias Blibli Status (Sukses / Retur / Batal)
+  'terkirim', 'selesai', 'delivered', 'completed', 'settled', 'dikembalikan', 'retur', 'returned', 'refunded', 'pengembalian', 'dibatalkan', 'batal', 'canceled', 'cancelled', 'failed',
   // Alias Zalora Status
   'completed', 'canceled'
 ])
@@ -128,8 +128,8 @@ _add('sku', [
   'merchant sku', 'shop sku', 'lazada sku', 'tiktok sku', 'shopee sku', 'barcode',
   'ean', 'upc', 'kode gudang', 'kodebarang', 'product sku', 'item sku', 'kode varian',
   'variant sku', 'sku id', 'nomor sku', 'sku toko',
-  // Alias Blibli (Merchant SKU / Blibli SKU)
-  'merchant sku blibli', 'blibli sku',
+  // Alias Blibli (Merchant SKU / Blibli SKU / SKU / Varian)
+  'merchant sku blibli', 'blibli sku', 'sku', 'varian', 'variation', 'variant',
   // Alias Zalora (Seller SKU / Zalora SKU)
   'seller sku zalora', 'zalora sku'
 ])
@@ -145,7 +145,7 @@ _add('productName', [
   'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia',
   'nama produk lazada', 'nama produk bukalapak', 'judul barang', 'produk tokopedia',
   // Alias Blibli (Nama Produk)
-  'nama produk blibli',
+  'nama produk blibli', 'nama produk', 'product name', 'item name',
   // Alias Zalora (Item Name / Product Name)
   'item name zalora'
 ])
@@ -159,7 +159,7 @@ _add('quantity', [
   'pcs', 'jumlah pcs', 'jumlah unit', 'pcs terjual', 'jumlah order',
   'jumlah pembelian', 'qty order', 'terjual',
   // Alias Blibli (Jumlah / Qty)
-  'jumlah blibli', 'qty blibli',
+  'jumlah blibli', 'qty blibli', 'jumlah', 'qty', 'quantity', 'kuantitas',
   // Alias Zalora (Quantity / Qty)
   'quantity zalora', 'qty zalora'
 ])
@@ -180,8 +180,10 @@ _add('productPrice', [
   'harga jual barang', 'harga bayar', 'harga pembeli', 'harga penjualan',
   'harga jual satuan produk', 'harga produkn', 'harga asli', 'total harga barang',
   'total harga jual', 'total belanja',
-  // Alias Blibli (Harga Jual / Gross Sales / Total Harga Jual)
+  // Alias Blibli (Harga Jual / Gross Sales / Total Harga Jual / Harga Satuan)
   'harga jual blibli', 'gross sales blibli', 'total harga jual blibli',
+  'harga satuan', 'harga satuan (rp)', 'unit price', 'item price',
+  'total harga produk', 'total harga produk (rp)', 'total product price', 'gross amount',
   // Alias Zalora (Unit Price / Paid Price / Item Price)
   'unit price zalora', 'paid price zalora', 'item price zalora'
 ])
@@ -206,6 +208,7 @@ _add('settlementAmount', [
   'pendapatan netto', 'estimated total income', 'est total income', 'total income',
   // Alias Blibli (Dana Diterima / Net Settlement / Total Diterima)
   'dana diterima blibli', 'net settlement blibli', 'total diterima blibli',
+  'total dana diterima / settlement', 'total dana diterima', 'settlement amount', 'total settlement', 'net payout', 'pendapatan bersih',
   // Alias Zalora (Payout Amount / Net Payout / Settlement Amount)
   'payout amount zalora', 'net payout zalora', 'settlement amount zalora'
 ])
