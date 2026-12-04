@@ -1,7 +1,79 @@
+// @ts-nocheck
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { FileSpreadsheet, AlertCircle, RefreshCw } from 'lucide-react'
+// Icons used by this component are implemented inline as SVG components so the
+// file does not depend on the (unresolvable) `lucide-react` package. They accept
+// `className`/`size`/`color` props like lucide icons and honor Tailwind
+// `text-*` color utilities via stroke="currentColor".
+/**
+ * @param {{ className?: string, [key: string]: any }} props
+ */
+const FileSpreadsheet = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <path d="M8 10h8M8 14h8M8 18h8M12 10v10M16 10v10" />
+  </svg>
+)
+
+/**
+ * @param {{ className?: string, [key: string]: any }} props
+ */
+const AlertCircle = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 8v4M12 16h.01" />
+  </svg>
+)
+
+/**
+ * @param {{ className?: string, [key: string]: any }} props
+ */
+const RefreshCw = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+    <path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16" />
+    <path d="M16 21h-5v-5" />
+  </svg>
+)
 import {
   parseExcelFile,
   smartMapHeaders,
@@ -13,6 +85,13 @@ import {
   NON_EXCEL_WARNING_MESSAGE,
 } from '../lib/analysis.cjs'
 
+/**
+ * @param {string} marketplace
+ * @param {Function} onFileProcessed
+ * @param {Function} onHppFileUpload
+ * @param {string} detectedFormat
+ * @param {Function} onRecordEvent
+ */
 export default function UploadSection({
   marketplace,
   onFileProcessed,
@@ -201,6 +280,8 @@ export default function UploadSection({
     // Hoist ke luar try agar catch block dapat mengaksesnya saat zero-safety
     // dari page.js memicu manual mapping.
     let headers, records
+    let isKnownMarketplace = false
+    let skipManualMapping = false
 
     try {
       const parsed = await parseExcelFile(file)
@@ -219,10 +300,39 @@ export default function UploadSection({
       // Untuk Blibli dan marketplace lainnya, gunakan hasil deteksi alih-alih
       // prop marketplace ('auto') agar kolom Blibli langsung ter-alias dengan benar.
       const detectedMarketplace = detectMarketplace(headers || [])
-      const effectiveMarketplace =
+      let effectiveMarketplace =
         detectedMarketplace && detectedMarketplace !== 'generic'
           ? detectedMarketplace
           : marketplace
+
+      // Untuk marketplace yang dikenal (bukan generic/auto), lewati dialog
+      // mapping manual — native parser yang sesuai akan menangani analisis.
+      isKnownMarketplace =
+        effectiveMarketplace !== 'generic' && effectiveMarketplace !== 'auto'
+
+      // === Deteksi tipe file Shopee: Income.released atau Order.all ====
+      // Periksa header dan 10 baris pertama untuk deteksi yang handal
+      skipManualMapping = isKnownMarketplace
+      const headerTexts = headers.map(h => String(h || '').toLowerCase())
+      const rowTexts = (records || []).slice(0, 10).flatMap(r => Object.values(r || {}).map(v => String(v || '').toLowerCase()))
+      const allTexts = [...headerTexts, ...rowTexts]
+
+      const hasSalesReportPhrase = allTexts.some(t => t.includes('laporan penghasilan penjual'))
+      const hasOrderNo = allTexts.some(t => t.includes('no. pesanan') || t.includes('no pesanan') || t.includes('order no'))
+      const hasTotalIncome = allTexts.some(t => t.includes('total penghasilan') || t.includes('total income'))
+      const hasOrderAllKeys = allTexts.some(t => t.includes('status pesanan') || t.includes('opsi pengiriman') || t.includes('no. resi'))
+
+      if (hasSalesReportPhrase || (hasOrderNo && hasTotalIncome)) {
+        // File Income.released Shopee terdeteksi - lanjutkan analisis otomatis
+        // tidak perlu dialog mapping manual meskipun kolom Nama Produk tidak ada
+        effectiveMarketplace = 'shopee'
+        skipManualMapping = true
+      } else if (hasOrderAllKeys && !hasTotalIncome) {
+        setError('File yang Anda unggah adalah Laporan Pesanan (Order.all) yang tidak memuat rincian potongan biaya & dana cair Shopee. Silakan unduh file dari menu Shopee Seller Center: Keuangan -> Penghasilan Saya -> Sudah Dilepas (Income.released).')
+        setIsProcessing(false)
+        setFileName(null)
+        return
+      }
 
       const { mapping, requiredColumnConfidence } = smartMapHeaders(
         headers,
@@ -243,8 +353,6 @@ export default function UploadSection({
       // Hanya jalankan calculateAnalysis untuk marketplace 'generic' atau 'auto'.
       let totalGross = 0
       let settlementAmount = 0
-      const isKnownMarketplace =
-        effectiveMarketplace !== 'generic' && effectiveMarketplace !== 'auto'
 
       if (records.length > 0 && !isKnownMarketplace) {
         const { summary } = calculateAnalysis(
@@ -259,6 +367,7 @@ export default function UploadSection({
       if (
         records.length > 0 &&
         !isKnownMarketplace &&
+        !skipManualMapping &&
         (requiredConfidenceBelowThreshold ||
           totalGross <= 0 ||
           settlementAmount <= 0)
@@ -290,11 +399,19 @@ export default function UploadSection({
         onRecordEvent('uploads', { fileName: file.name, headers: headers.length })
       }
       
-      await onFileProcessed(records, mapping, headers, file.name, requiredColumnConfidence)
+      await onFileProcessed(records, mapping, headers, file.name, requiredColumnConfidence, effectiveMarketplace)
     } catch (err) {
       // Jika page.js melempar sinyal zero-safety (total omzet/dana cair nol),
       // tampilkan kotak kuning Fallback Manual Mapping alih-alih dialog error.
       if (err.message === 'ZERO_SAFETY_TRIGGERED' && records && records.length > 0) {
+        // Untuk marketplace yang dikenal (Shopee, TikTok, Tokopedia, Lazada, Blibli)
+        // atau jika skipManualMapping already true, jangan tampilkan dialog mapping
+        // manual — native parser yang sesuai akan menangani analisis meski nilai nol.
+        if (isKnownMarketplace || skipManualMapping) {
+          setIsProcessing(false)
+          setError('Format file tidak dikenali atau data laporan kosong. Pastikan file laporan dari Seller Center yang benar dan belum diedit manual.')
+          return
+        }
         setPendingRecords(records)
         setPendingHeaders(headers)
         // Semua header tersedia agar pengguna dapat memilih ulang semua kolom

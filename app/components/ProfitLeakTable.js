@@ -4,6 +4,52 @@ import { useMemo } from 'react'
 import { formatRupiah, formatPercent, calculateRecommendedPrice } from '../lib/analysis.cjs'
 import { AlertTriangle, Truck, Lock } from 'lucide-react'
 
+/**
+ * @typedef {Object} Product
+ * @property {string | number} id
+ * @property {string} name
+ * @property {number} unitsSold
+ * @property {number} orders
+ * @property {number | string} uniqueOrderCount
+ * @property {number} hppTotal
+ * @property {number | string} hpp
+ * @property {number} grossRevenue
+ * @property {number} totalGross
+ * @property {number} settlementAmount
+ * @property {number} oldPrice
+ * @property {number} marketplaceDeductionPerUnit
+ * @property {number} totalModalUnit
+ * @property {number} priceDiff
+ * @property {number} oldProfitPerUnit
+ * @property {number} marginLama
+ * @property {number} hppValue
+ * @property {number} packingCostVal
+ * @property {number} netReceivedPerUnit
+ * @property {number} recommendedPrice
+ * @property {number} currentPrice
+ * @property {number} estProfitPerPcs
+ * @property {number} realMarginPercent
+ * @property {boolean} isPriceSafe
+ * @property {boolean} isMarginAboveTarget
+ * @property {string} statusBaru
+ * @property {string} statusColor
+ * @property {number} feeRate
+ * @property {number} netProfitProduk
+ * @property {number} netMarginProduk
+ * @property {number} packingPerUnit
+ */
+
+/**
+ * @param {Object} props
+ * @param {Product[]} props.products
+ * @param {any[]} props.claims
+ * @param {boolean} props.unlocked
+ * @param {number} props.packingCost
+ * @param {number} props.targetProfit
+ * @param {number} props.feeRatio
+ * @param {Record<string, number>} props.packingCostPerProduct
+ * @param {boolean} props.zoomed
+ */
 export default function ProfitLeakTable({
   products,
   claims,
@@ -16,6 +62,9 @@ export default function ProfitLeakTable({
 }) {
   // Hitung ulang laba/rugi per produk dan harga jual baru sesuai biaya packing terbaru
   const recompute = useMemo(() => {
+    /**
+     * @param {Product} p
+     */
     const recomputeProduct = (p) => {
       const units = Math.max(p.unitsSold || 0, 1)
       const orders = p.orders || 0
@@ -60,7 +109,7 @@ export default function ProfitLeakTable({
 
       // Jika produk sebelumnya berstatus Rugi dan recommendedPrice <= oldPrice,
       // naikkan minimal 1 langkah .900 di atas oldPrice
-      let finalRecommendedPrice = recommendedPrice
+      let finalRecommendedPrice = recommendedPrice ?? 0
       if (
         netProfitProduk < 0 &&
         finalRecommendedPrice > 0 &&
@@ -120,7 +169,7 @@ export default function ProfitLeakTable({
         netMarginProduk,
         oldPrice: Math.round(oldPrice),
         oldProfitPerUnit: Math.round(oldProfitPerUnit),
-        marginLama: oldPrice > 0 ? Number((oldProfitPerUnit / oldPrice) * 100).toFixed(4) : 0,
+        marginLama: oldPrice > 0 ? Number(Number((oldProfitPerUnit / oldPrice) * 100).toFixed(4)) : 0,
         feeRate: computedFeeRate,
         recommendedPrice: finalRecommendedPrice !== null ? Math.round(finalRecommendedPrice) : 0,
         currentPrice: isFinite(oldPrice) ? Math.round(oldPrice) : 0,
@@ -146,6 +195,9 @@ export default function ProfitLeakTable({
   }, [products, packingCost, targetProfit, feeRatio, packingCostPerProduct])
 
   // Render baris tabel dengan 7 kolom transparan
+  /**
+   * @param {Product[]} products
+   */
   const renderProductRows = (products) => {
     return products.map((row) => {
       const units = Math.max(row.unitsSold || 0, 1)
@@ -210,25 +262,28 @@ export default function ProfitLeakTable({
             </div>
           </td>
           {/* Kolom 6: Harga Jual Baru */}
-          <td className={`px-4 py-3 text-right font-semibold relative group ${!unlocked ? 'blur-sm select-none' : ''}`}>
+          <td className={`px-4 py-3 flex flex-col items-center justify-center gap-1 font-semibold group ${!unlocked ? 'blur-sm select-none' : ''}`}>
             {row.hppValue === 0 && row.packingCostVal === 0 ? (
-              <div className="flex flex-col items-end gap-1">
+              <div className="flex flex-col items-center gap-1">
                 <span className="text-gray-400 text-sm font-medium">-</span>
                 <span className="text-[10px] text-gray-400">Isi HPP di Langkah 2</span>
               </div>
             ) : row.recommendedPrice > 0 ? (
-              <>
-                {formatRupiah(Math.round(row.recommendedPrice))}
+              <div className="flex flex-col items-center gap-1 w-full">
+                {/* Atas: Harga Jual Baru yang ditebalkan */}
+                <span className="text-emerald-700 font-bold text-sm whitespace-nowrap">
+                  {formatRupiah(Math.round(row.recommendedPrice))}
+                </span>
                 {row.recommendedPrice < row.oldPrice ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 mt-1">
-                    Harga lama sudah berada di atas target, silahkan naikkan target profit
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
+                    Pertahankan Harga Jual Lama
                   </span>
                 ) : diff > 0 ? (
-                  <span className="absolute -top-4 left-1/2 -translate-x-1/2 bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200 whitespace-nowrap shadow-sm z-10">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold border border-emerald-200 whitespace-nowrap shadow-sm">
                     +{formatRupiah(Math.round(diff)).replace('Rp ', '')}
                   </span>
                 ) : null}
-              </>
+              </div>
             ) : '-'}
           </td>
           {/* Kolom 7: Untung Baru & Status */}
@@ -295,7 +350,7 @@ export default function ProfitLeakTable({
               )
             }
 
-            const hasMissingHpp = allProducts.some(p => !p.hpp || p.hpp === 0)
+            const hasMissingHpp = allProducts.some((/** @param {Product} p */ p) => !p.hpp || p.hpp === 0)
 
             return (
               <>
@@ -324,7 +379,7 @@ export default function ProfitLeakTable({
                         <th className="px-4 py-3 text-right text-xs font-semibold text-amber-700 uppercase">Untung Baru &amp; Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-amber-100">
+                    <tbody className="z-0 divide-y divide-amber-100">
                       {renderProductRows(allProducts)}
                     </tbody>
                   </table>

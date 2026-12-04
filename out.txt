@@ -1,0 +1,47 @@
+=== Scenario A (no Nama Produk, no Status Pesanan, has Harga Asli Produk) ===
+detected marketplace: shopee
+mapping: {
+  "orderId": "No. Pesanan",
+  "productName": "Harga Asli Produk",
+  "settlementAmount": "Total Penghasilan",
+  "cost_3": "Biaya Administrasi",
+  "cost_4": "Biaya Layanan",
+  "cost_5": "Komisi AMS",
+  "cost_6": "Voucher",
+  "cost_7": "Cashback",
+  "cost_8": "Selisih Ongkir"
+}
+requiredColumnConfidence: {"productPrice":65,"settlementAmount":100}
+
+--- SUMMARY ---
+totalGross: 875000
+totalGrossDeduction: 201000
+settlementAmount: 674000
+totalRefundCosts: 26000
+shippingDifferenceTotal: 0
+totalUnitsSuccess: 5
+totalUnitsReturned: 2
+totalOrders: 5
+
+--- PRODUCTS ---
+{"name":"Pesanan #261201A1B2C3D4","sku":"","grossRevenue":175000,"settlementAmount":150000,"unitsSoldSuccess":1,"orders":1}
+{"name":"Pesanan #261201E5F6G7H8","sku":"","grossRevenue":175000,"settlementAmount":145000,"unitsSoldSuccess":1,"orders":1}
+{"name":"Pesanan #261201I9J0K1L2","sku":"","grossRevenue":175000,"settlementAmount":140000,"unitsSoldSuccess":1,"orders":1}
+{"name":"Pesanan #261201M3N4O5P6","sku":"","grossRevenue":175000,"settlementAmount":135000,"unitsSoldSuccess":1,"orders":1}
+{"name":"Pesanan #261201Q7R8S9T0","sku":"","grossRevenue":175000,"settlementAmount":130000,"unitsSoldSuccess":1,"orders":1}
+
+--- RETURNED ORDERS ---
+{"orderId":"261202N3P4Q5R6","productName":"Pesanan #261202N3P4Q5R6","sku":"","refundAmount":13000,"returnCost":13000,"productPrice":149000}
+{"orderId":"261203B5C6D7E8","productName":"Pesanan #261203B5C6D7E8","sku":"","refundAmount":13000,"returnCost":13000,"productPrice":0}
+
+--- DEDUCTION BREAKDOWN ---
+Biaya Administrasi: 25000
+Biaya Layanan: 40000
+Komisi AMS: 35000
+Voucher: 15000
+Cashback: 10000
+Selisih Ongkir: 10000
+Biaya Hangus Akibat Retur: 26000
+Lainnya / Tidak Teridentifikasi: 40000
+
+--- CLAIMS ---

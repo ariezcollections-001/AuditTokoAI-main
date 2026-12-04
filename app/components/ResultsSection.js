@@ -290,25 +290,28 @@ const computed = useMemo(() => {
 const auditValidation = useMemo(() => {
   if (!summary) return null
 
-  const settlement = summary?.settlementAmount || 0
-  const gross = summary?.totalGross || 0
-  const deduction = Math.abs(summary?.totalGrossDeduction || 0)
-  const logisticsClaim = summary?.logisticsClaimTotal || 0
+  const omzet = Number(summary?.totalGross || 0)
+  const potongan = Number(summary?.totalGrossDeduction || 0)
+  const cair = Number(summary?.settlementAmount || 0)
+  const klaim = Number(summary?.logisticsClaimTotal || 0)
 
-  // Dengan klaim logistik: Omzet - Potongan + Klaim === Dana Cair
-  const expectedSettlement = gross - deduction + logisticsClaim
-  const isValid = Math.abs(settlement - expectedSettlement) < 1000
+  // Rumus validasi akuntansi murni: omzet - potongan + klaim === cair
+  const selisihSaldo = Math.abs((omzet - potongan + klaim) - cair)
+
+  const cocok = selisihSaldo <= 10 && cair > 0
 
   return {
-    bgColor: isValid ? 'bg-green-50' : 'bg-amber-50',
-    borderColor: isValid ? 'border-emerald-400' : 'border-amber-400',
-    textColor: isValid ? 'text-green-800' : 'text-amber-800',
-    icon: isValid ? <Lock className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />,
-    title: isValid ? 'Saldo Terverifikasi' : 'Perlu Verifikasi',
-    subtitle: isValid ? '100% Cocok dengan File Laporan' : 'Ada Selisih dengan Data Asli',
-    description: isValid
+    bgColor: cocok ? 'bg-green-50' : 'bg-amber-50',
+    borderColor: cocok ? 'border-emerald-400' : 'border-amber-400',
+    textColor: cocok ? 'text-green-800' : 'text-amber-800',
+    icon: cocok ? <Lock className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />,
+    title: cocok ? 'Saldo Terverifikasi' : 'Perlu Verifikasi',
+    subtitle: cocok
+      ? '100% Cocok dengan File Laporan — Seluruh omzet, potongan, dan dana cair telah tervalidasi.'
+      : 'Ada Selisih dengan Data Asli',
+    description: cocok
       ? 'Setiap angka adalah penjumlahan eksak dari baris-baris valid — tidak ada estimasi.'
-      : 'Ada perbedaan antara data file Excel dan perhitungan sistem. Silakan periksa ulang.',
+      : `Terdeteksi selisih Rp ${selisihSaldo.toLocaleString('id-ID')} pada perhitungan saldo akhir. Periksa kembali format kolom laporan Anda.`,
   }
 }, [summary])
 

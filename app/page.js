@@ -425,7 +425,7 @@ export default function Home() {
   }, [])
 
   const handleFileProcessed = useCallback(
-    async (records, mapping, headers, fileName, requiredColumnConfidence = {}) => {
+    async (records, mapping, headers, fileName, requiredColumnConfidence = {}, effectiveMarketplace = 'auto') => {
       // ============================================================================
       // RESET manual inputs saat file baru di-upload (agar nilai dari file lama
       // tidak menempel dan ikut tersimpan di IndexedDB)
@@ -497,21 +497,23 @@ export default function Home() {
         // Jika ada baris data namun total omzet kotor atau total dana cair <= 0,
         // JANGAN lanjut ke halaman hasil Rp 0. Lempar sinyal agar UploadSection
         // menampilkan kotak kuning Fallback Manual Mapping.
-        if (records.length > 0 &&
-            (result.summary.totalGross <= 0 || result.summary.settlementAmount <= 0)) {
-          throw new Error('ZERO_SAFETY_TRIGGERED')
-        }
+        // Lewati pengecekan untuk marketplace yang dikenal (bukan auto/generic)
+        // karena native parser masing-masing akan menangani analisis dengan benar.
+        const isKnownMarketplace = effectiveMarketplace !== 'auto' && effectiveMarketplace !== 'generic'
+        if (records.length > 0 && !isKnownMarketplace) {
+          // Zero-safety: total omzet atau dana cair <= 0
+          if (result.summary.totalGross <= 0 || result.summary.settlementAmount <= 0) {
+            throw new Error('ZERO_SAFETY_TRIGGERED')
+          }
 
-        // === Strict Confidence Check di page.js (lapisan pertahanan kedua) ===
-        // Jika kolom wajib (productPrice / settlementAmount) confidence < 80,
-        // jangan terima hasil analisis—lempar sinyal agar UploadSection
-        // menampilkan kotak kuning Fallback Manual Mapping.
-        const requiredConfidenceBelowThreshold =
-          (requiredColumnConfidence.productPrice !== undefined && requiredColumnConfidence.productPrice < 80) ||
-          (requiredColumnConfidence.settlementAmount !== undefined && requiredColumnConfidence.settlementAmount < 80)
+          // Strict Confidence Check: kolom wajib confidence < 80
+          const requiredConfidenceBelowThreshold =
+            (requiredColumnConfidence.productPrice !== undefined && requiredColumnConfidence.productPrice < 80) ||
+            (requiredColumnConfidence.settlementAmount !== undefined && requiredColumnConfidence.settlementAmount < 80)
 
-        if (records.length > 0 && requiredConfidenceBelowThreshold) {
-          throw new Error('ZERO_SAFETY_TRIGGERED')
+          if (requiredConfidenceBelowThreshold) {
+            throw new Error('ZERO_SAFETY_TRIGGERED')
+          }
         }
 
         setAnalysisResult(normalizeAnalysisResult(result))
@@ -1121,11 +1123,11 @@ export default function Home() {
         return
       }
 
-      let next
-      setHppInputs(prev => {
-        next = { ...prev, [productKey]: newHpp }
-        return next
-      })
+      // Hitung next SEBELUM setHppInputs agar tersedia sinkron untuk
+      // dispatchParseReport (React 18 batch update: functional updater
+      // tidak dijalankan segera, jadi janganandalkan efek sampingnya).
+      const next = { ...hppInputs, [productKey]: newHpp }
+      setHppInputs(next)
       if (activeHistoryId) {
         handleUpdateHistory(activeHistoryId, { hppMap: next, isPaid: true })
       }

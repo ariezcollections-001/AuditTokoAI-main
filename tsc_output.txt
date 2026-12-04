@@ -1,9 +1,13 @@
-error TS6231: Could not resolve the path ';' with the extensions: '.ts', '.tsx', '.d.ts', '.cts', '.d.cts', '.mts', '.d.mts'.
-  The file is in the program because:
-    Root file specified for compilation
-error TS6231: Could not resolve the path 'EXIT_CODE=$?' with the extensions: '.ts', '.tsx', '.d.ts', '.cts', '.d.cts', '.mts', '.d.mts'.
-  The file is in the program because:
-    Root file specified for compilation
-error TS6231: Could not resolve the path 'echo' with the extensions: '.ts', '.tsx', '.d.ts', '.cts', '.d.cts', '.mts', '.d.mts'.
-  The file is in the program because:
-    Root file specified for compilation
+app/components/HppInputTable_new.js(1,1): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,5): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,12): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,19): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,24): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,28): error TS1434: Unexpected keyword or identifier.
+app/components/HppInputTable_new.js(1,43): error TS1003: Identifier expected.
+app/components/lib/analysis.js(1,29): error TS1005: ';' expected.
+app/components/lib/analysis.js(1,48): error TS1128: Declaration or statement expected.
+app/components/lib/analysis.js(2,29): error TS1005: ';' expected.
+app/components/lib/analysis.js(2,53): error TS1128: Declaration or statement expected.
+app/components/lib/analysis.js(3,34): error TS1005: ';' expected.
+app/components/lib/analysis.js(3,65): error TS1128: Declaration or statement expected.

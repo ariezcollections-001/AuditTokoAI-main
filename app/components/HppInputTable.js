@@ -3,6 +3,33 @@ import React, { useState, useEffect } from 'react'
 import { formatRupiah } from '../lib/analysis.cjs'
 import { DollarSign, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
 
+/**
+ * @typedef {Object} Product
+ * @property {string | number} id
+ * @property {string} name
+ * @property {number} unitsSold
+ * @property {number} grossRevenue
+ * @property {number} settlementAmount
+ * @property {number | string} hpp
+ */
+
+/**
+ * @param {Object} props
+ * @param {Product[]} props.products
+ * @param {(id: string | number, value: number | string) => void} props.onHppChange
+ * @param {() => void} props.onResetAll
+ * @param {number} props.packingCost
+ * @param {(value: number) => void} props.setPackingCost
+ * @param {Record<string, number>} props.packingCostPerProduct
+ * @param {(id: string | number, value: number | string) => void} props.onPackingCostChange
+ * @param {number} props.adCostPeriod
+ * @param {(value: number) => void} props.onAdCostChange
+ * @param {number} props.totalAllUnits
+ * @param {number} props.totalUnitsSuccess
+ * @param {number} props.totalUnitsReturned
+ * @param {Array<{ orderId: string | number, productName: string, sku: string | number, quantity: number, qty?: number | string, productPrice: number, refundAmount: number, returnCost: number, lostFeeAmount: number }>} props.returnedOrders
+ * @param {boolean} props.isPaid
+ */
 function HppInputTable({
   products,
   onHppChange,
@@ -23,6 +50,9 @@ function HppInputTable({
   const [isZoomed, setIsZoomed] = useState(false)
 
   useEffect(() => {
+    /**
+     * @param {KeyboardEvent} e
+     */
     const handleEsc = (e) => {
       if (e.key === 'Escape' && isZoomed) setIsZoomed(false)
     }
@@ -33,10 +63,23 @@ function HppInputTable({
   // ============================================================================
   // Normalisasi nilai untuk controlled input (hindari reset saat toggle zoom)
   // ============================================================================
-  const normalizeInputValue = (val) => (val === '' || val === 0 || !val ? '' : val)
+  /**
+   * @param {string | number | null | undefined} val
+   * @returns {string | number}
+   */
+  const normalizeInputValue = (val) => {
+    if (val === '' || val === null || val === undefined) return ''
+    const n = Number(val)
+    if (!isFinite(n) || n === 0) return ''
+    return n
+  }
 
   // Fungsi pembersih angka untuk input HPP & Packing (mendukung copy-paste dari Excel)
   // Terima format: 20.000, 20,000, Rp 80.000, 80.000,00, 80,000.00, 80000, dst.
+  /**
+   * @param {string | number | null | undefined} raw
+   * @returns {number}
+   */
   const parseCurrencyInput = (raw) => {
     if (!raw) return 0
     let s = String(raw).trim()
@@ -52,11 +95,19 @@ function HppInputTable({
     return s ? parseInt(s, 10) : 0
   }
 
+  /**
+   * @param {string | number} productId
+   * @param {string | number} value
+   */
   const handleHppChange = (productId, value) => {
     const val = parseCurrencyInput(value)
     onHppChange(productId, val === 0 && value !== '' && value !== '0' ? '' : val)
   }
 
+  /**
+   * @param {string | number} productId
+   * @param {string | number} value
+   */
   const handlePackingCostChange = (productId, value) => {
     const val = parseCurrencyInput(value)
     if (onPackingCostChange) onPackingCostChange(productId, val === 0 && value !== '' && value !== '0' ? '' : val)
@@ -207,7 +258,7 @@ function HppInputTable({
                       </tr>
                     )})}
                     {products.length === 0 && (
-                      <tr><td colSpan="6" className="px-6 py-8 text-center text-slate-500">Belum ada data produk. Silakan unggah laporan terlebih dahulu.</td></tr>
+                      <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500">Belum ada data produk. Silakan unggah laporan terlebih dahulu.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -409,7 +460,7 @@ function HppInputTable({
             )}
             {products.length === 0 && (
               <tr>
-                <td colSpan="5" className="px-6 py-8 text-center text-slate-500">
+                <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
                   Belum ada data produk. Silakan unggah laporan terlebih dahulu.
                 </td>
               </tr>
@@ -451,7 +502,7 @@ function HppInputTable({
               </tbody>
               <tfoot className="bg-red-100">
                 <tr>
-                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan="2">Total Retur</td>
+                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={2}>Total Retur</td>
                   <td className="px-6 py-3 text-right text-xs font-semibold text-gray-700">
                     {returnedOrders.reduce((acc, r) => acc + Number(r.quantity || r.qty || 1), 0)}
                   </td>

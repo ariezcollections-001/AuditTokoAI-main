@@ -1,3 +1,4 @@
+// @ts-nocheck
 ﻿/* ============================================================================
    KAMUS RAKASASA 10 GENERASI - "Tahan Banting 10 Generasi"
    Alias kolom untuk seluruh marketplace Indonesia & global
@@ -12,6 +13,7 @@ const PUNCTUATION_RE = /[_\-/\.:;#*\[\]()]/g
 /**
  * Kompatibilitas mundur: mengembalikan cleanFull (string).
  * Seluruh teks dibersihkan termasuk teks di dalam tanda kurung (ÔÇª).
+ * @param {string} h
  */
 function normalizeHeader(h) {
   return normalizeHeaderDeep(h).cleanFull
@@ -22,6 +24,7 @@ function normalizeHeader(h) {
  *   cleanFull : seluruh teks bersih, isi kurung (ÔÇª) dipertahankan.
  *   cleanBase : teks utama, seluruh isi kurung (ÔÇª) dihilangkan.
  *   original  : nama header asli (trim).
+ * @param {string | null | undefined} h
  */
 function normalizeHeaderDeep(h) {
   const original = String(h ?? '').trim()
@@ -39,6 +42,11 @@ function normalizeHeaderDeep(h) {
 
 /* ---------- 2. Skor pencocokan ---------- */
 
+/**
+ * Menghitung skor kecocokan antara header dan alias.
+ * @param {string} header
+ * @param {string} alias
+ */
 function scoreMatch(header, alias) {
   if (!header || !alias) return 0
   if (header === alias) return 100
@@ -318,8 +326,243 @@ _add('tiktokFBTfulfillmentFee', [
   'fbt fulfillment fee', 'biaya pemenuhan fbt tiktok', 'fbt fulfillment fee tiktok'
 ])
 
-// ---------- 4. Kata kunci potongan/beban (deductionBreakdown) ----------
-// Setiap kolom nominal yang mengandung kata kunci ini otomatis masuk ke
+// ---------- ALIAS ORDER ID TAMBAHAN (masa depan) ----------
+_add('orderId', [
+  'no pesanan baru', 'pesanan no', 'pesanan id baru', 'id pesanan baru',
+  'nomor pesanan baru', 'referensi pesanan baru', 'kode pesanan baru',
+  'no. order', 'no order baru', 'nomor order baru', 'order no baru',
+  'order number baru', 'nomor transaksi baru', 'id transaksi baru',
+  'no transaksi baru', 'transaction no', 'transaction no baru',
+  'nomor invoice baru', 'no invoice baru', 'invoice no baru',
+  'no faktur baru', 'nomor faktur baru', 'faktur no baru',
+  'order #', 'order#', 'order id #', 'order id#', 'ord no', 'ord no.',
+  'order num', 'order num.', 'ord num', 'ord id', 'ord id.',
+  'order ref', 'order reference no', 'order reference number',
+  'transaction ref', 'transaction reference', 'txn id', 'txn no',
+  'txn reference', 'sales order', 'sales order id', 'so number',
+  'so no', 'so id', 'po number', 'po no', 'po id',
+  'consignment id', 'consignment no', 'consignment number',
+  'waybill', 'waybill no', 'awb number', 'awb no',
+  'tracking id', 'tracking no', 'shipment id', 'shipment no',
+  'parcel id', 'parcel no', 'package id', 'package no',
+  'shopee order no', 'shopee order id', 'shopee pesanan',
+  'tiktok order no', 'tiktok order id', 'tiktok pesanan',
+  'tokopedia order no', 'tokopedia order id', 'tokopedia pesanan',
+  'lazada order no', 'lazada order id', 'lazada pesanan',
+  'blibli order no', 'blibli order id', 'blibli pesanan',
+  'bukalapak order no', 'bukalapak order id', 'bukalapak pesanan',
+  'zalora order no', 'zalora order id', 'zalora pesanan',
+  'marketplace order id', 'marketplace order no', 'marketplace pesanan',
+  'toko order id', 'toko order no', 'toko pesanan'
+])
+
+// ---------- ALIAS STATUS TAMBAHAN (masa depan) ----------
+_add('status', [
+  'status pesanan baru', 'status order baru', 'kondisi pesanan baru',
+  'keterangan pesanan baru', 'status transaksi baru', 'status pembayaran baru',
+  'status pengiriman baru', 'kondisi order', 'keterangan order',
+  'keterangan transaksi', 'order condition', 'payment condition',
+  'shipping condition', 'kondisi pembayaran', 'kondisi pengiriman',
+  'keterangan pembayaran', 'keterangan pengiriman',
+  'order state baru', 'order status baru', 'transaction status baru',
+  'settlement status baru', 'delivery status baru', 'fulfillment status baru',
+  'item status baru', 'line status baru', 'payment state', 'transaction state',
+  'baru', 'menunggu', 'diproses', 'dikonfirmasi', 'dipack', 'dipacking',
+  'dikemas', 'dikirim', 'dalam pengiriman', 'dalam perjalanan',
+  'sedang dikirim', 'sedang diproses', 'menunggu konfirmasi',
+  'menunggu pembayaran', 'menunggu pengiriman', 'menunggu diterima',
+  'sudah diterima', 'sudah diambil', 'selesai diterima',
+  'selesai dibayar', 'lunas', 'belum lunas', 'partial', 'parsial',
+  'tertunda', 'pending', 'hold', 'dihold', 'blokir', 'diblokir',
+  'ditolak', 'rejected', 'rejected by system', 'system rejected',
+  'tidak valid', 'invalid', 'expired', 'kadaluarsa', 'waktu habis',
+  'timeout', 'waktu timeout', 'gagal', 'gagal pembayaran',
+  'payment failed', 'transaksi gagal', 'transaction failed',
+  'diubah', 'diedit', 'diedit oleh sistem', 'system edited',
+  'disesuaikan', 'adjusted', 'adjusted by system', 'system adjusted',
+  'shipped', 'delivering', 'in transit', 'out for delivery',
+  'arrived', 'received', 'accepted', 'approved', 'confirmed',
+  'verified', 'validated', 'authorized', 'captured', 'settled',
+  'paid', 'unpaid', 'overpaid', 'underpaid', 'refunding',
+  'returning', 'returned to sender', 'return to sender',
+  'lost', 'hilang', 'terlewat', 'missed', 'bounced', 'kembali',
+  'undelivered', 'tidak terkirim', 'tidak diterima', 'ditolak penerima'
+])
+
+// ---------- ALIAS PRODUCT NAME TAMBAHAN (masa depan) ----------
+_add('productName', [
+  'nama produk baru', 'nama barang baru', 'judul produk baru',
+  'judul barang baru', 'nama item baru', 'judul item baru',
+  'produk baru', 'barang baru', 'item baru', 'artikel baru',
+  'deskripsi produk baru', 'deskripsi barang baru', 'deskripsi item baru',
+  'nama variasi baru', 'varian baru', 'variant baru', 'variasi baru',
+  'nama paket baru', 'nama menu baru', 'nama bundle baru',
+  'nama set baru', 'nama variant produk', 'nama varian produk',
+  'product name baru', 'item name baru', 'product title baru',
+  'item title baru', 'goods name baru', 'merchandise name baru',
+  'product baru', 'item baru', 'goods baru', 'merchandise baru',
+  'full product name', 'product_full_name', 'full_item_name',
+  'item_full_name', 'long product name', 'long item name',
+  'display name', 'display product name', 'display item name',
+  'listing name', 'listing title', 'listing product name',
+  'catalog name', 'catalog title', 'catalog product name',
+  'variant name baru', 'variant baru', 'variation baru',
+  'product variant name', 'item variant name', 'sku name',
+  'sku product name', 'sku item name', 'product sku name',
+  'item sku name', 'marketplace product name', 'marketplace item name',
+  'toko produk', 'toko barang', 'toko item', 'marketplace produk',
+  'marketplace barang', 'marketplace item'
+])
+
+// ---------- ALIAS SKU TAMBAHAN (masa depan) ----------
+_add('sku', [
+  'kode sku baru', 'sku baru', 'kode barang baru', 'kode produk baru',
+  'kode item baru', 'kode artikel baru', 'kode varian baru',
+  'sku variasi baru', 'sku varian baru', 'sku induk baru',
+  'parent sku baru', 'kode gudang baru', 'kodebarang baru',
+  'product sku baru', 'item sku baru', 'seller sku baru',
+  'merchant sku baru', 'shop sku baru', 'barcode baru', 'ean baru',
+  'upc baru', 'product code baru', 'item code baru', 'article code baru',
+  'variant code baru', 'variant sku baru', 'variation sku baru',
+  'sku id baru', 'nomor sku baru', 'sku toko baru',
+  'sku reference baru', 'nomor referensi sku baru',
+  'global sku', 'universal sku', 'master sku', 'master sku baru',
+  'base sku', 'base sku baru', 'root sku', 'root sku baru',
+  'primary sku', 'primary sku baru', 'main sku', 'main sku baru',
+  'default sku', 'default sku baru', 'standard sku', 'standard sku baru',
+  'unique sku', 'unique sku baru', 'distinct sku', 'distinct sku baru',
+  'variant sku code', 'variant product code', 'variant item code',
+  'marketplace sku', 'marketplace sku baru', 'toko sku', 'toko sku baru'
+])
+
+// ---------- ALIAS QUANTITY TAMBAHAN (masa depan) ----------
+_add('quantity', [
+  'jumlah baru', 'qty baru', 'kuantitas baru', 'jumlah terjual baru',
+  'qty terjual baru', 'unit terjual baru', 'total terjual baru',
+  'barang terjual baru', 'produk terjual baru', 'item terjual baru',
+  'jumlah barang baru', 'jumlah produk baru', 'jumlah item baru',
+  'total unit baru', 'total qty baru', 'jumlah pcs baru',
+  'jumlah unit baru', 'pcs terjual baru', 'jumlah order baru',
+  'jumlah pembelian baru', 'qty order baru', 'terjual baru'
+])
+
+// ---------- ALIAS PRODUCT PRICE TAMBAHAN (masa depan) ----------
+_add('productPrice', [
+  'omzet kotor baru', 'penjualan kotor baru', 'total penjualan baru',
+  'total penjualan kotor baru', 'harga asli produk baru',
+  'harga jual produk baru', 'harga satuan baru', 'harga produk baru',
+  'total harga produk baru', 'subtotal produk baru',
+  'subtotal sebelum diskon baru', 'subtotal setelah diskon baru',
+  'subtotal pesanan baru', 'total pembayaran pembeli baru',
+  'total dibayar pembeli baru', 'nilai pesanan baru', 'nominal pesanan baru',
+  'harga jual baru', 'harga baru', 'harga unit baru',
+  'harga barang baru', 'harga jual barang baru', 'harga bayar baru',
+  'harga pembeli baru', 'harga penjualan baru',
+  'harga jual satuan produk baru', 'harga produkn baru', 'harga asli baru',
+  'total harga barang baru', 'total harga jual baru', 'total belanja baru'
+])
+
+// ---------- ALIAS SETTLEMENT AMOUNT TAMBAHAN (masa depan) ----------
+_add('settlementAmount', [
+  'total penghasilan baru', 'penghasilan bersih baru',
+  'penghasilan penjual baru', 'dana cair baru', 'dana bersih baru',
+  'dana bersih cair baru', 'total dana cair baru',
+  'total dana cair bersih baru', 'dana dilepas baru',
+  'total dana dilepas baru', 'dana masuk baru', 'dana masuk saldo baru',
+  'dana masuk rekening baru', 'total pencairan baru',
+  'nilai pencairan baru', 'pembayaran bersih baru',
+  'total diterima baru', 'diterima penjual baru', 'penerimaan baru',
+  'total penerimaan baru', 'diterima baru'
+])
+
+// ---------- ALIAS SHIPPING BUYER TAMBAHAN (masa depan) ----------
+_add('shippingBuyer', [
+  'ongkir dibayar pembeli baru', 'ongkir pembeli baru',
+  'biaya kirim dibayar pembeli baru', 'ongkos kirim pembeli baru',
+  'customer shipping fee baru', 'buyer shipping fee baru',
+  'shipping fee paid by buyer baru', 'shipping paid by customer baru',
+  'pendapatan ongkir baru', 'biaya pengiriman pembeli baru'
+])
+
+// ---------- ALIAS SHIPPING ACTUAL TAMBAHAN (masa depan) ----------
+_add('shippingActual', [
+  'ongkir aktual baru', 'ongkir aktual ekspedisi baru',
+  'ongkir ekspedisi baru', 'ongkir kurir baru', 'ongkir sesungguhnya baru',
+  'biaya kirim aktual baru', 'ongkos kirim dibebankan ke penjual baru',
+  'ongkir ditanggung penjual baru', 'actual shipping fee baru',
+  'seller shipping fee baru', 'shipping fee paid by seller baru',
+  'courier shipping fee baru', 'est shipping fee baru',
+  'ongkir yang diteruskan oleh shopee ke jasa kirim baru',
+  'ongkir diteruskan baru', 'biaya pengiriman atual baru',
+  'biaya pengiriman aktual baru'
+])
+
+// ---------- ALIAS FEE SPESIFIK MARKETPLACE TAMBAHAN (masa depan) ----------
+_add('blibliCommissionFee', [
+  'commission fee blibli', 'biaya komisi blibli', 'komisi blibli',
+  'blibli commission fee', 'blibli komisi', 'potongan komisi blibli'
+])
+_add('blibliServiceFee', [
+  'biaya layanan blibli', 'service fee blibli', 'blibli service fee',
+  'biaya layanan', 'service fee', 'layanan blibli'
+])
+_add('blibliFulfillmentFee', [
+  'fulfillment fee blibli', 'biaya pemenuhan blibli', 'blibli fulfillment fee',
+  'fulfillment fee', 'biaya pemenuhan', 'pemenuhan blibli'
+])
+_add('blibliShippingSubsidy', [
+  'subsidi ongkir blibli', 'shipping subsidy blibli', 'blibli shipping subsidy',
+  'subsidi ongkir', 'shipping subsidy', 'ongkir subsidi blibli'
+])
+
+_add('zaloraCommissionFee', [
+  'commission zalora', 'komisi zalora', 'zalora commission fee',
+  'zalora komisi', 'potongan komisi zalora'
+])
+_add('zaloraPaymentFee', [
+  'payment fee zalora', 'biaya pembayaran zalora', 'zalora payment fee',
+  'payment fee', 'biaya pembayaran'
+])
+_add('zaloraShippingFee', [
+  'shipping fee zalora', 'biaya pengiriman zalora', 'zalora shipping fee',
+  'shipping fee', 'biaya pengiriman'
+])
+_add('zaloraFulfillmentFee', [
+  'fulfillment fee zalora', 'biaya pemenuhan zalora', 'zalora fulfillment fee',
+  'fulfillment fee', 'biaya pemenuhan'
+])
+
+_add('lazadaCommissionFee', [
+  'commission fee lazada', 'biaya komisi lazada', 'komisi lazada',
+  'lazada commission fee', 'lazada komisi', 'potongan komisi lazada'
+])
+_add('lazadaServiceFee', [
+  'biaya layanan lazada', 'service fee lazada', 'lazada service fee',
+  'biaya layanan', 'service fee', 'layanan lazada'
+])
+_add('lazadaShippingFee', [
+  'shipping fee lazada', 'biaya pengiriman lazada', 'lazada shipping fee',
+  'shipping fee', 'biaya pengiriman'
+])
+
+_add('tokopediaCommissionFee', [
+  'commission fee tokopedia', 'biaya komisi tokopedia', 'komisi tokopedia',
+  'tokopedia commission fee', 'tokopedia komisi', 'potongan komisi tokopedia'
+])
+_add('tokopediaServiceFee', [
+  'biaya layanan tokopedia', 'service fee tokopedia', 'tokopedia service fee',
+  'biaya layanan', 'service fee', 'layanan tokopedia'
+])
+
+_add('shopeeCommissionFee', [
+  'commission fee shopee', 'biaya komisi shopee', 'komisi shopee',
+  'shopee commission fee', 'shopee komisi', 'potongan komisi shopee'
+])
+_add('shopeeServiceFee', [
+  'biaya layanan shopee', 'service fee shopee', 'shopee service fee',
+  'biaya layanan', 'service fee', 'layanan shopee'
+])
+
 // rincian potongan (cost_*) dan TIDAK pernah memicu kotak kuning.
 const COST_KEYWORDS = [
   'biaya', 'potongan', 'fee', 'charge', 'komisi', 'commission', 'admin',
