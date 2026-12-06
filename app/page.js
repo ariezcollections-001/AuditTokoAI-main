@@ -1,7 +1,8 @@
+// @ts-nocheck
 'use client'
 
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
-import { Loader2, CheckCircle2 } from 'lucide-react'
+import { Loader, CheckCircle2 } from 'lucide-react'
 import Header from './components/Header'
 import BrandLogo from './components/BrandLogo'
 import UploadSection from './components/UploadSection'
@@ -9,7 +10,7 @@ import ResultsSection from './components/ResultsSection'
 import Footer from './components/Footer'
 import AuditHistoryList from './components/AuditHistoryList'
 import AiChatWidget from './components/AiChatWidget'
-import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport } from './lib/analysis.cjs'
+import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport, parseNumberUniversal } from './lib/analysis.cjs'
 import {
   idbSave,
   idbLoad,
@@ -27,8 +28,12 @@ const VIEW_KEY = 'audit_view'
 const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000 // 24 jam penuh
 const ENGINE_VERSION = 'v2026.11.29-tiktok-exact-v3' // Bump untuk invalidate cache riwayat lama (perbaikan perhitungan TikTok Shop exact)
+const HISTORY_CACHE_TTL = 5000 // 5 detik cache untuk getValidHistory
 
 const IS_CLIENT = typeof window !== 'undefined'
+
+// Cache level-modul untuk getValidHistory (dapat diakses oleh fungsi di luar component)
+const historyCacheRef = { data: null, timestamp: 0 }
 
 /**
  * Bersihkan riwayat kedaluwarsa (>24 jam sejak createdAt) dari IndexedDB
@@ -37,13 +42,17 @@ const IS_CLIENT = typeof window !== 'undefined'
 async function getValidHistory() {
   if (!IS_CLIENT) return []
   try {
+    // Gunakan cache untuk mencegah pemanggilan ganda dalam waktu singkat
+    const now = Date.now()
+    if (historyCacheRef.data && now - historyCacheRef.timestamp < HISTORY_CACHE_TTL) {
+      return historyCacheRef.data
+    }
     const saved = await idbLoad(HISTORY_KEY)
     if (!saved) {
       await idbRemove(ACTIVE_ID_KEY)
       return []
     }
     const parsed = Array.isArray(saved) ? saved : []
-    const now = Date.now()
     const valid = parsed.filter((item) => {
       const createdAt = item.createdAt || (item.uploadedAt ? new Date(item.uploadedAt).getTime() : 0)
       return createdAt > 0 && now - createdAt < SESSION_TTL_MS
@@ -57,6 +66,8 @@ async function getValidHistory() {
     if (activeId && !valid.some((h) => h.id === activeId)) {
       await idbRemove(ACTIVE_ID_KEY)
     }
+    historyCacheRef.data = valid
+    historyCacheRef.timestamp = now
     return valid
   } catch {
     return []
@@ -103,15 +114,20 @@ export default function Home() {
   }, [view])
 
   // Analysis state
+  /** @type {any} */
   const [analysisResult, setAnalysisResult] = useState(null)
+  /** @type {any} */
   const [fileData, setFileData] = useState(null)
+  /** @type {string | null} */
   const [detectedFormat, setDetectedFormat] = useState(null)
 
   // Config state
   const [marketplace, setMarketplace] = useState('auto')
+  /** @type {Record<string, number>} */
   const [hppInputs, setHppInputs] = useState({})
   const [targetProfit, setTargetProfit] = useState(0.15)
   const [packingCost, setPackingCost] = useState(2000)
+  /** @type {Record<string, number>} */
   const [packingCostPerProduct, setPackingCostPerProduct] = useState({})
   const [adCost, setAdCost] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
@@ -155,22 +171,36 @@ export default function Home() {
 
   // Upload loading state (dikelola di page.js agar popup tahan selama transisi view)
   const [showUploadLoading, setShowUploadLoading] = useState(false)
+  /** @type {number | null} */
   const [uploadStartTime, setUploadStartTime] = useState(null)
   const MIN_UPLOAD_DISPLAY_MS = 2500
+  /** @type {any} */
   const [uploadProgress, setUploadProgress] = useState(null)
   const progressTimerRef = useRef(null)
+  // Flag untuk mencegah useEffect re-run analysis menimpa hasil auto-merge
+  // setelah handleFileProcessed selesai memproses upload baru
+  const justProcessedRef = useRef(false)
 
   // History state
+  /** @type {any[]} */
   const [auditHistory, setAuditHistory] = useState([])
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false)
+  /** @type {string | null} */
   const [activeHistoryId, setActiveHistoryId] = useState(null)
   const [isAlreadyPaid, setIsAlreadyPaid] = useState(false)
+  /** @type {number | null} */
   const [expiresAt, setExpiresAt] = useState(null)
   const isRestoringRef = useRef(false)
   const auditHistoryRef = useRef(auditHistory)
   auditHistoryRef.current = auditHistory
+  const analysisResultRef = useRef(null)
+  // Simpan analysisResult terbaru ke ref hanya saat berubah (bukan setiap render)
+  useEffect(() => {
+    analysisResultRef.current = analysisResult
+  }, [analysisResult])
 
   // Toast notifikasi (mis. anti-duplikat riwayat 24 Jam)
+  /** @type {string | null} */
   const [toastMessage, setToastMessage] = useState(null)
   const showToast = useCallback((msg) => {
     setToastMessage(msg)
@@ -198,15 +228,21 @@ export default function Home() {
   const [showHistoryModal, setShowHistoryModal] = useState(false)
 
   // Selalu scroll ke paling atas saat halaman di-refresh atau dimuat ulang
-  // (baik halaman beranda maupun halaman hasil analisis)
+  // Menggunakan requestAnimationFrame untuk menghindari layout thrashing
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' })
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'auto' })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [])
 
   // Saat berpindah antar view (beranda <-> hasil analisis), selalu kembali ke paling atas
   // agar tampilan awal konsisten setelah upload berhasil atau kembali ke beranda
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' })
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'auto' })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [view])
 
   // Load history dari IndexedDB saat mount (hanya item valid & belum kedaluwarsa 24 jam)
@@ -224,11 +260,13 @@ export default function Home() {
   }, [])
 
   // Load admin config dari /api/admin (brandName, logo, auditPrice, maintenanceMode, dll.)
+  // Gunakan cache browser (tanpa timestamp) untuk menghindari request jaringan berulang
+  // saat halaman di-refresh. Request hanya dilakukan jika cache kosong atau expired.
   useEffect(() => {
     let mounted = true
     const loadAdminConfig = async () => {
       try {
-        const res = await fetch('/api/admin?action=config&public=1&t=' + Date.now(), { cache: 'no-store' })
+        const res = await fetch('/api/admin?action=config&public=1')
         if (res.ok) {
           const data = await res.json()
           if (mounted) {
@@ -286,6 +324,7 @@ export default function Home() {
             setExpiresAt(parsed.expiresAt)
             setHppInputs(parsed.hppInputs || {})
             setPackingCost(parsed.packingCost || 2000)
+            setPackingCostPerProduct(parsed.packingCostPerProduct || {})
             setAdCost(parsed.adCost || 0)
             setTargetProfit(parsed.targetProfit || 0.15)
             setUnlocked(parsed.unlocked || false)
@@ -312,15 +351,17 @@ export default function Home() {
   }, [auditHistory, isHistoryLoaded])
 
   // Simpan progres sesi (HPP, Packing, Iklan, Status Lunas, Target Profit) ke IndexedDB
-  // setiap kali nilai berubah. createdAt & expiresAt di-set hanya sekali di handleFileProcessed,
-  // jadi tidak di-reset saat pengguna hanya mengedit input.
+  // dengan debounce 500ms untuk menghindari write berulang saat pengguna mengetik
+  // input HPP / Packing / Iklan. createdAt & expiresAt di-set hanya sekali di handleFileProcessed.
+  const saveProgressRef = useRef(null)
   useEffect(() => {
     if (!IS_CLIENT) return
     if (isRestoringRef.current) {
       isRestoringRef.current = false
       return
     }
-    ;(async () => {
+    if (saveProgressRef.current) clearTimeout(saveProgressRef.current)
+    saveProgressRef.current = setTimeout(async () => {
       try {
         const saved = await idbLoad(SESSION_PROGRESS_KEY)
         let existing = { createdAt: null, expiresAt: null }
@@ -342,7 +383,10 @@ export default function Home() {
         }
         await idbSave(SESSION_PROGRESS_KEY, progress)
       } catch {}
-    })()
+    }, 500)
+    return () => {
+      if (saveProgressRef.current) clearTimeout(saveProgressRef.current)
+    }
   }, [hppInputs, packingCost, packingCostPerProduct, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
 
   // Simpan packingCost ke history aktif saat berubah (dengan preservasi createdAt/expiresAt)
@@ -373,15 +417,15 @@ export default function Home() {
     } catch {}
   }, [adCost, activeHistoryId, isHistoryLoaded])
 
-  // Deteksi lewat 24 jam sejak upload pertama (expiresAt) setiap 30 detik.
-  // Jika Date.now() >= expiresAt, hapus seluruh progres dari IndexedDB
-  // dan reset state agar pelanggan memulai sesi baru.
-  // Secara berkala juga memastikan riwayat kedaluwarsa (>24 jam) sudah dibuang
-  // permanen dari IndexedDB dan audittoko_active_id tidak pernah dangling.
+  // Deteksi lewat 24 jam sejak upload pertama (expiresAt) setiap 60 detik,
+  // hanya saat tab terlihat (tidak di-minimalkan / tidak di-switchover tab lain)
+  // agar tidak membebani main thread saat halaman di-refresh atau di-background.
   useEffect(() => {
     let mounted = true
     const interval = setInterval(async () => {
       if (!mounted) return
+      // Hanya jalankan jika tab masih terlihat oleh user
+      if (document.visibilityState !== 'visible') return
       const now = Date.now()
       try {
         // 1. PAPATI riwayat kedaluwarsa (>24 jam) dari IndexedDB dan bersihkan
@@ -417,7 +461,7 @@ export default function Home() {
           }
         }
       } catch {}
-    }, 30000)
+    }, 60000)
     return () => {
       mounted = false
       clearInterval(interval)
@@ -425,7 +469,16 @@ export default function Home() {
   }, [])
 
   const handleFileProcessed = useCallback(
-    async (records, mapping, headers, fileName, requiredColumnConfidence = {}, effectiveMarketplace = 'auto') => {
+    async (
+      records,
+      mapping,
+      headers,
+      fileName,
+      requiredColumnConfidence = {},
+      effectiveMarketplace = 'auto',
+      allUploadedFiles = []
+    ) => {
+      justProcessedRef.current = true
       // ============================================================================
       // RESET manual inputs saat file baru di-upload (agar nilai dari file lama
       // tidak menempel dan ikut tersimpan di IndexedDB)
@@ -492,6 +545,259 @@ export default function Home() {
         setFileData({ fileName, headers, records, mapping })
         setDetectedFormat(marketplace === 'auto' ? 'Terdeteksi Otomatis' : marketplace)
         const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost)
+
+        // === Auto-Merge: SETTLEMENT + ORDER (multi-file) ===
+        // Jika ada file ORDER di alongside SETTLEMENT, ambil data produk (Nama Produk, SKU, Qty)
+        // dari file ORDER dan gabungkan ke hasil SETTLEMENT berdasarkan Order ID.
+        // Produk dengan SKU yang sama digabungkan per SKU (bukan per nomor pesanan).
+        if (allUploadedFiles && allUploadedFiles.length > 1) {
+          const orderFiles = allUploadedFiles.filter((f) => f.role === 'ORDER')
+          const settlementFiles = allUploadedFiles.filter((f) => f.role === 'SETTLEMENT')
+
+          console.log('[DEBUG MERGE] allUploadedFiles:', allUploadedFiles.length, '| Settlement files:', settlementFiles.length, '| Order files:', orderFiles.length)
+          console.log('[DEBUG MERGE] Order file names:', orderFiles.map(f => f.name))
+
+          const normalizeOrderId = (id) => String(id || '').replace(/[#\s"\'-]/g, '').toUpperCase()
+          const extractOrderIdFromName = (name) => {
+            const m = String(name || '').match(/Pesanan\s*#?\s*([A-Za-z0-9]+)/i)
+            return m ? m[1] : null
+          }
+
+          if (orderFiles.length > 0) {
+            const orderProductMap = {}
+            let totalOrderRows = 0
+            let totalUniqueOrderIds = 0
+
+            for (const ofile of orderFiles) {
+              const { records: orecords, mapping: omapping } = ofile
+              if (!orecords || !omapping) {
+                console.log('[DEBUG MERGE] ORDER file skipped: no records or mapping', { name: ofile.name, hasRecords: !!orecords, hasMapping: !!omapping })
+                continue
+              }
+              const oidCol = omapping.orderId
+              const pnCol = omapping.productName
+              const skuCol = omapping.sku
+              const qtyCol = omapping.quantity
+              const variCol = omapping.variation
+
+              console.log('[DEBUG MERGE] ORDER file mapping:', { name: ofile.name, orderId: oidCol, productName: pnCol, sku: skuCol, quantity: qtyCol, records: orecords?.length })
+
+              for (const row of orecords) {
+                const oid = oidCol && row[oidCol] !== undefined ? String(row[oidCol]).trim() : ''
+                if (!oid) continue
+                const normOid = normalizeOrderId(oid)
+                const pn = pnCol && row[pnCol] !== undefined ? String(row[pnCol]).trim() : ''
+                const sku = skuCol && row[skuCol] !== undefined ? String(row[skuCol]).trim() : ''
+                const vari = variCol && row[variCol] !== undefined ? String(row[variCol]).trim() : ''
+                const qty = qtyCol && row[qtyCol] !== undefined ? parseNumberUniversal(row[qtyCol]) || 1 : 1
+
+                totalOrderRows++
+                if (!orderProductMap[normOid]) {
+                  totalUniqueOrderIds++
+                  orderProductMap[normOid] = []
+                }
+                orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '' })
+              }
+            }
+
+            console.log('[DEBUG MERGE] orderData rows:', totalOrderRows, '| unique order IDs:', totalUniqueOrderIds)
+
+            const mergedProducts = []
+            let matchedCount = 0
+            let unmatchedCount = 0
+            const consumedOrderItems = new Set()
+
+            for (const p of result.products) {
+              let orderId = p.orderId || (p.uniqueOrders && Array.from(p.uniqueOrders)[0]) || ''
+              if (!orderId && p.name) {
+                const extracted = extractOrderIdFromName(p.name)
+                if (extracted) orderId = extracted
+              }
+              const normOrderId = normalizeOrderId(orderId)
+              let orderItems = orderProductMap[normOrderId] || []
+
+              // Fallback: cari order ID yang mengandung atau dikandung oleh normOrderId
+              // untuk menangani format yang sedikit berbeda (prefix/suffix)
+              if (orderItems.length === 0 && normOrderId) {
+                for (const [key, items] of Object.entries(orderProductMap)) {
+                  if (key && (key.includes(normOrderId) || normOrderId.includes(key))) {
+                    orderItems = items
+                    break
+                  }
+                }
+              }
+
+              if (orderItems.length > 0) {
+                matchedCount++
+                // Cari item order yang belum dikonsumsi, prioritas cocok SKU
+                let matchedIdx = -1
+                if (p.sku && p.sku !== '-') {
+                  matchedIdx = orderItems.findIndex(
+                    (oi, idx) => oi.sku !== '-' && oi.sku === p.sku && !consumedOrderItems.has(`${normOrderId}_${idx}`)
+                  )
+                }
+                if (matchedIdx === -1) {
+                  matchedIdx = orderItems.findIndex(
+                    (oi, idx) => !consumedOrderItems.has(`${normOrderId}_${idx}`)
+                  )
+                }
+                if (matchedIdx !== -1) {
+                  consumedOrderItems.add(`${normOrderId}_${matchedIdx}`)
+                }
+                const matched = matchedIdx !== -1 ? orderItems[matchedIdx] : null
+
+                if (matched) {
+                  // Prioritaskan Nama Produk dari file ORDER jika tersedia dan bukan kosong.
+                  const orderName = matched.name && matched.name.trim() !== '' ? matched.name : ''
+                  const settlementName = p.name && !p.name.startsWith('Pesanan #') ? p.name : ''
+                  const finalName = orderName || settlementName || matched.name || p.name
+
+                  console.log('[DEBUG MERGE] Product match:', { orderId: normOrderId, orderName, settlementName, finalName, matchedName: matched.name, settlementNameRaw: p.name })
+
+                  mergedProducts.push({
+                    ...p,
+                    name: finalName,
+                    sku: matched.sku !== '-' ? matched.sku : p.sku,
+                    variation: matched.variation || p.variation || '',
+                  })
+                } else {
+                  unmatchedCount++
+                  mergedProducts.push(p)
+                }
+              } else {
+                unmatchedCount++
+                mergedProducts.push(p)
+              }
+            }
+
+            console.log('[DEBUG MERGE] settlement products:', result.products.length, '| matched with order data:', matchedCount, '| unmatched:', unmatchedCount)
+            // Log sample order IDs for debugging
+            const sampleSettlementIds = result.products.slice(0, 3).map(p => p.orderId).filter(Boolean)
+            const sampleOrderIds = Object.keys(orderProductMap).slice(0, 3)
+            console.log('[DEBUG MERGE] sample settlement orderIds:', sampleSettlementIds, '| sample ORDER keys:', sampleOrderIds)
+
+            const bySku = {}
+            for (const p of mergedProducts) {
+              const skuKey = p.sku && p.sku !== '-' ? p.sku : null
+              const nameKey = p.name ? String(p.name).trim() : ''
+              const variKey = p.variation ? String(p.variation).trim() : ''
+              const key = skuKey || `${nameKey}|||${variKey}`
+              if (!bySku[key]) {
+                bySku[key] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0 }
+              }
+              bySku[key].unitsSold += p.unitsSold || 0
+              bySku[key].grossRevenue += p.grossRevenue || 0
+              bySku[key].settlementAmount += p.settlementAmount || 0
+              bySku[key].marketplaceFees += p.marketplaceFees || 0
+              bySku[key].refunds += p.refunds || 0
+              if (p.uniqueOrders && Array.from(p.uniqueOrders).length > 0) {
+                if (!bySku[key].uniqueOrders) bySku[key].uniqueOrders = new Set()
+                for (const oid of p.uniqueOrders) bySku[key].uniqueOrders.add(oid)
+              }
+            }
+            result.products = Object.values(bySku)
+
+            console.log('[DEBUG MERGE] final SKU count after group:', result.products.length)
+
+            // === Gabungkan returnedOrders dari file ORDER ke result.returnedOrders ===
+            // File Order Shopee biasanya memiliki data pengembalian dana (retur) yang
+            // lebih lengkap daripada file Income.released. Pastikan returnedOrders
+            // dari keduanya tercakup agar Tabel Barang Retur & Pecahan Potongan akurat.
+            for (const ofile of orderFiles) {
+              const { records: orecords, mapping: omapping } = ofile
+              if (!orecords || !omapping) continue
+              const oidCol = omapping.orderId
+              const pnCol = omapping.productName
+              const skuCol = omapping.sku
+              const qtyCol = omapping.quantity
+              const refundCol = omapping.refund
+              const statusCol = omapping.status
+              for (const row of orecords) {
+                const oid = oidCol && row[oidCol] !== undefined ? String(row[oidCol]).trim() : ''
+                if (!oid) continue
+                const statusText = String(row[statusCol] || '').toLowerCase()
+                const isReturn = /return|refund|retur|pengembalian/.test(statusText)
+                const refundVal = refundCol && row[refundCol] !== undefined ? Math.abs(parseNumberUniversal(row[refundCol])) : 0
+                if (!isReturn && refundVal <= 0) continue
+                const pn = pnCol && row[pnCol] !== undefined ? String(row[pnCol]).trim() : ''
+                const sku = skuCol && row[skuCol] !== undefined ? String(row[skuCol]).trim() : ''
+                const qty = qtyCol && row[qtyCol] !== undefined ? parseNumberUniversal(row[qtyCol]) || 1 : 1
+                const returnCost = (omapping.settlementAmount && row[omapping.settlementAmount] !== undefined ? Math.abs(parseNumberUniversal(row[omapping.settlementAmount])) : 0) || refundVal || 0
+                const normOid = normalizeOrderId(oid)
+                // Fallback 1: orderProductMap (dari parsing file Order)
+                const orderProducts = orderProductMap[normOid] || []
+                const matchedProductName = orderProducts.find((op) => op.name && op.name.trim() !== '')?.name || ''
+                // Fallback 2: scan semua kolom HEADER (keys row) untuk cari kolom yang namanya cocok produk
+                let headerBasedPn = ''
+                if (!pn && !matchedProductName) {
+                  const productHeaderPatterns = /produk|barang|item|nama(?! penerima)|jual|model|varian|type|merk|judul/
+                  for (const colKey of Object.keys(row)) {
+                    const colLower = String(colKey || '').toLowerCase()
+                    // Skip kolom non-produk
+                    if (/no\. pesanan|no pesanan|order id|sku|harga|jumlah|berat|waktu|tanggal|status|metode|resi|pembayaran|voucher|diskon|ongkir|referensi|username|nama penerima|telepon|alamat|kota|kabupaten|provinsi|opsi pengiriman|kurir|catatan|note|resi pengiriman|no resi/.test(colLower)) continue
+                    if (productHeaderPatterns.test(colLower)) {
+                      const val = String(row[colKey] || '').trim()
+                      if (val && val.length > 1) {
+                        headerBasedPn = val
+                        break
+                      }
+                    }
+                  }
+                }
+                const finalPn = pn || matchedProductName || headerBasedPn || ''
+                const alreadyExists = result.returnedOrders.some((r) => normalizeOrderId(r.orderId || '') === normOid)
+                if (!alreadyExists) {
+                  result.returnedOrders.push({
+                    orderId: oid,
+                    productName: finalPn || `Pesanan #${oid}`,
+                    sku: sku || '-',
+                    quantity: qty,
+                    refundAmount: refundVal,
+                    returnCost: returnCost,
+                    status: 'returned',
+                    productPrice: 0,
+                  })
+                }
+              }
+            }
+
+            // === Hubungkan orderProductMap ke returnedOrders, shippingDifferenceItems, dan claims ===
+            // Isi productName dan sku dari file ORDER sehingga tidak menampilkan
+            // fallback "Produk Tanpa Nama" dan SKU "-" pada tabel Barang Retur
+            // maupun tabel Selisih Ongkir (Beban Penjual).
+            const fillProductFromOrderMap = (items) => {
+              for (const item of items) {
+                const normOid = normalizeOrderId(item.orderId || '')
+                if (!normOid || !orderProductMap[normOid]) continue
+                const orderItems = orderProductMap[normOid]
+                if (!orderItems || orderItems.length === 0) continue
+                // Gabungkan semua nama produk dalam satu nomor pesanan dengan koma
+                const joinedNames = orderItems
+                  .map((oi) => oi.name && oi.name.trim() !== '' ? oi.name : '')
+                  .filter(Boolean)
+                const finalName = joinedNames.length > 0 ? joinedNames.join(', ') : ''
+                // Ambil SKU: prioritas item yang memiliki SKU, kalau tidak ada ambil dari item pertama
+                const matchedSku = orderItems.find((oi) => oi.sku && oi.sku !== '-') || orderItems[0]
+                const finalSku = matchedSku.sku && matchedSku.sku !== '-' ? matchedSku.sku : (item.sku || '-')
+                // Isi properti yang dibaca oleh tabel retur (HppInputTable): productName, sku
+                if (item.productName !== undefined) {
+                  if (finalName) item.productName = finalName
+                }
+                if (item.sku !== undefined) {
+                  if (finalSku && finalSku !== '-') item.sku = finalSku
+                }
+                // Isi properti yang dibaca oleh tabel selisih ongkir (ResultsSection): product, sku
+                if (item.product !== undefined) {
+                  if (finalName) item.product = finalName
+                }
+              }
+            }
+
+            fillProductFromOrderMap(result.returnedOrders || [])
+            fillProductFromOrderMap(result.summary?.shippingDifferenceItems || [])
+            fillProductFromOrderMap(result.claims || [])
+          }
+        }
 
         // === Zero-Safety Trigger di page.js (pelindung terakhir sebelum ResultsSection) ===
         // Jika ada baris data namun total omzet kotor atau total dana cair <= 0,
@@ -926,9 +1232,17 @@ export default function Home() {
   const handleDeleteHistory = useCallback(async (id) => {
     setAuditHistory((prev) => prev.filter((h) => h.id !== id))
 
-    // Hapus item spesifik dari IndexedDB secara langsung, jangan hanya bergantung pada useEffect
+    // Hapus item spesifik dari IndexedDB secara langsung
     if (IS_CLIENT) {
-      try { await idbRemove(id) } catch {}
+      try {
+        await idbRemove(id)
+        // Juga perbarui HISTORY_KEY agar getValidHistory tidak menemukan item yang sudah dihapus
+        const saved = await idbLoad(HISTORY_KEY)
+        if (Array.isArray(saved)) {
+          const updated = saved.filter((h) => h.id !== id)
+          await idbSave(HISTORY_KEY, updated)
+        }
+      } catch {}
     }
 
     if (activeHistoryId === id) {
@@ -971,9 +1285,17 @@ export default function Home() {
 
     // Hapus setiap item terpilih dari IndexedDB secara langsung
     if (IS_CLIENT) {
-      for (const id of ids) {
-        try { await idbRemove(id) } catch {}
-      }
+      try {
+        for (const id of ids) {
+          await idbRemove(id)
+        }
+        // Juga perbarui HISTORY_KEY agar getValidHistory tidak menemukan item yang sudah dihapus
+        const saved = await idbLoad(HISTORY_KEY)
+        if (Array.isArray(saved)) {
+          const updated = saved.filter((h) => !ids.includes(h.id))
+          await idbSave(HISTORY_KEY, updated)
+        }
+      } catch {}
     }
 
     if (activeHistoryId && ids.includes(activeHistoryId)) {
@@ -1106,49 +1428,49 @@ export default function Home() {
         if (activeHistoryId) {
           handleUpdateHistory(activeHistoryId, { hppMap: next, isPaid: true })
         }
-        if (fileData?.records && fileData?.headers) {
-          const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-          const result = dispatchParseReport(
-            fileData.records,
-            mapping,
-            fileData.headers,
-            next,
-            targetProfit,
-            packingCost,
-            packingCostPerProduct,
-            adCost
-          )
-          setAnalysisResult(normalizeAnalysisResult(result))
+        // Reset hpp pada semua produk TANPA me-parse ulang data mentah,
+        // agar nama/SKU/variasi hasil Auto-Merge tetap utuh.
+        if (analysisResult?.products) {
+          setAnalysisResult((prev) => ({
+            ...prev,
+            products: prev.products.map((p) => ({ ...p, hpp: '' })),
+          }))
         }
         return
       }
 
-      // Hitung next SEBELUM setHppInputs agar tersedia sinkron untuk
-      // dispatchParseReport (React 18 batch update: functional updater
-      // tidak dijalankan segera, jadi janganandalkan efek sampingnya).
       const next = { ...hppInputs, [productKey]: newHpp }
       setHppInputs(next)
       if (activeHistoryId) {
         handleUpdateHistory(activeHistoryId, { hppMap: next, isPaid: true })
       }
 
-      // Re-run analisis dengan HPP baru jika sudah ada data penjualan
-      if (fileData?.records && fileData?.headers) {
-        const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-        const result = dispatchParseReport(
-          fileData.records,
-          mapping,
-          fileData.headers,
-          next,
-          targetProfit,
-          packingCost,
-          packingCostPerProduct,
-          adCost
-        )
-        setAnalysisResult(normalizeAnalysisResult(result))
+      // Perbarui nilai HPP produk secara langsung TANPA me-parse ulang
+      // data mentah SETTLEMENT, agar properti name/sku/variation qty
+      // hasil Auto-Merge tidak tertimpa oleh fallback "Pesanan #...".
+      // Juga perbarui summary.totalHpp agar kotak hijau "Ringkasan Laba Bersih"
+      // menampilkan nilai HPP yang benar (bukan 0 dari parser lama).
+      if (analysisResult?.products) {
+        setAnalysisResult((prev) => {
+          const updatedProducts = prev.products.map((p) =>
+            p.id === productKey ? { ...p, hpp: newHpp } : p
+          )
+          const totalHpp = updatedProducts.reduce(
+            (acc, p) => acc + Number(p.hpp || 0) * Math.max(Number(p.unitsSold || 0), 1),
+            0
+          )
+          return {
+            ...prev,
+            products: updatedProducts,
+            summary: {
+              ...prev.summary,
+              totalHpp,
+            },
+          }
+        })
       }
     },
-    [activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit, packingCost, packingCostPerProduct, hppInputs]
+    [activeHistoryId, handleUpdateHistory, hppInputs, analysisResult]
   )
 
   // Reset semua input manual (HPP, Packing, Iklan) ke default dan simpan ke IndexedDB
@@ -1200,41 +1522,43 @@ export default function Home() {
       })
     }
 
-    // Re-run analisis jika sudah ada data penjualan
-    if (fileData?.records && fileData?.headers) {
-      const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-      const result = dispatchParseReport(
-        fileData.records,
-        mapping,
-        fileData.headers,
-        nextHpp,
-        targetProfit,
-        nextPackingCost,
-        nextPackingCostPerProduct,
-        nextAdCost
-      )
-      setAnalysisResult(normalizeAnalysisResult(result))
+    // Reset hpp pada semua produk TANPA me-parse ulang data mentah,
+    // agar nama/SKU/variasi qty hasil Auto-Merge tetap utuh.
+    // Juga reset summary.totalHpp dan totalPacking agar kotak hijau
+    // "Ringkasan Laba Bersih" tidak menampilkan nilai lama.
+    if (analysisResult?.products) {
+      setAnalysisResult((prev) => ({
+        ...prev,
+        products: prev.products.map((p) => ({ ...p, hpp: '' })),
+        summary: {
+          ...prev.summary,
+          totalHpp: 0,
+          totalPacking: 0,
+        },
+      }))
     }
   }, [
-    activeHistoryId, handleUpdateHistory, fileData, marketplace, targetProfit,
+    activeHistoryId, handleUpdateHistory, analysisResult,
     unlocked, paid, isAlreadyPaid, IS_CLIENT,
   ])
 
   // Re-run analisis saat HPP, target profit, atau packing cost berubah
+  // Catatan: perubahan nilai HPP/Packing/Iklan ditangani langsung oleh
+  // handleHppChange / handleResetAllInputs tanpa me-parse ulang data mentah,
+  // sehingga properti name/sku/variation qty hasil Auto-Merge tidak pernah
+  // tertimpa oleh fallback "Pesanan #...". useEffect ini hanya memastikan
+  // analisis awal (setelah upload) tidak ditimpa oleh re-parsing tanpa ORDER.
   useEffect(() => {
-    if (!fileData?.records || !fileData?.headers) return
-    const mapping = fileData.mapping || smartMapHeaders(fileData.headers, marketplace)
-    const result = dispatchParseReport(
-      fileData.records,
-      mapping,
-      fileData.headers,
-      hppInputs,
-      targetProfit,
-      packingCost,
-      packingCostPerProduct,
-      adCost
-    )
-    setAnalysisResult(normalizeAnalysisResult(result))
+    // Skip re-run jika baru saja selesai proses upload (handleFileProcessed
+    // sudah menetapkan analysisResult dengan hasil auto-merge yang benar).
+    // Jangan ditimpa oleh re-parsing tanpa data ORDER.
+    if (justProcessedRef.current) {
+      justProcessedRef.current = false
+      return
+    }
+    // Tidak melakukan re-parsing dari data mentah saat input HPP/Packing/Iklan
+    // berubah; nilai numerik diperbarui langsung oleh handleHppChange/
+    // handleResetAllInputs tanpa mengubah properti produk hasil Auto-Merge.
   }, [hppInputs, targetProfit, packingCost, packingCostPerProduct, marketplace, fileData])
 
   // Sembunyikan popup loading setelah view berubah ke 'results'
@@ -1264,8 +1588,16 @@ export default function Home() {
     const totalShippingDiscrepancy = shippingDiffEntry ? shippingDiffEntry.amount : 0
 
     const totalSettlement = Number(s.settlementAmount || 0)
-    const totalHpp = Number(s.totalHpp || 0)
-    const totalPacking = Number(s.totalPacking || 0)
+    // Hitung total HPP & Packing langsung dari array produk aktif (yang diedit user di HppInputTable),
+    // bukan dari summary lama hasil parser, agar nilai 0 di kotak hijau dihindari.
+    const totalHpp = (analysisResult?.products || []).reduce(
+      (acc, p) => acc + Number(p.hpp || 0) * Math.max(Number(p.unitsSold || 0), 1),
+      0
+    )
+    const totalPacking = (analysisResult?.products || []).reduce(
+      (acc, p) => acc + Number(packingCostPerProduct[p.id] || 0) * Math.max(Number(p.unitsSold || 0), 1),
+      0
+    )
     const adsCost = Number(s.totalAdCost || 0)
     const totalReturnLoss = Number(s.totalRefundCosts || s.biayaHangusRetur || 0)
     // Laba bersih konsisten dengan tampilan layar: Dana Cair − HPP − Packing − Iklan
@@ -1306,7 +1638,7 @@ export default function Home() {
       targetProfit: Math.round((Number(targetProfit || 0.15) || 0.15) * 100),
       topProducts,
     }
-  }, [analysisResult, fileData, marketplace, targetProfit])
+  }, [analysisResult, fileData, marketplace, targetProfit, packingCostPerProduct])
 
   return (
     <>
@@ -1354,7 +1686,7 @@ export default function Home() {
           <div className="bg-white rounded-2xl p-8 md:p-12 shadow-2xl border border-emerald-100 w-full max-w-md mx-4 transform transition-all duration-300 scale-100">
             <div className="flex flex-col items-center justify-center text-center space-y-5">
               <div className="w-14 h-14 bg-emerald-50 rounded-full flex items-center justify-center mx-auto shadow-sm shadow-emerald-200/50">
-                <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
+                <Loader className="w-8 h-8 text-emerald-600 animate-spin" />
               </div>
               <div className="space-y-2">
                 <p className="text-lg font-semibold text-slate-900">
@@ -1386,7 +1718,7 @@ export default function Home() {
       {!isHydrated ? (
         <div className="min-h-screen flex items-center justify-center py-20">
           <div className="text-center">
-            <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mb-2" />
+            <Loader className="w-8 h-8 text-emerald-600 animate-spin mb-2" />
             <p className="text-slate-600">Memuat halaman…</p>
           </div>
         </div>

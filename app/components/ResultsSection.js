@@ -3,14 +3,14 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   DollarSign,
-  TrendingDown,
+  ArrowDown,
   AlertTriangle,
   Download,
   Lock,
 
   ChevronUp,
   ChevronDown,
-  Loader2,
+  Loader,
   Maximize2,
   Minimize2,
   Truck,
@@ -22,6 +22,64 @@ import ProfitLeakTable from './ProfitLeakTable'
 
 const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 
+/**
+ * @typedef {Object} ResultsSectionProps
+ * @property {Object} summary
+ * @property {number} [summary.totalAllUnits]
+ * @property {number} [summary.totalUnitsSuccess]
+ * @property {number} [summary.totalUnitsReturned]
+ * @property {number} [summary.totalRefundCosts]
+ * @property {number} [summary.totalGross]
+ * @property {number} [summary.totalGrossDeduction]
+ * @property {number} [summary.totalGross]
+ * @property {number} [summary.totalGrossDeduction]
+ * @property {number} [summary.settlementAmount]
+ * @property {number} [summary.totalHpp]
+ * @property {number} [summary.totalPacking]
+ * @property {number} [summary.logisticsClaimTotal]
+ * @property {number} [summary.shippingDifferenceTotal]
+ * @property {number} [summary.globalDeductions]
+ * @property {Array<{ label: string; amount: number }>} [summary.deductionBreakdown]
+ * @property {Array<{ orderId: string; product: string; sku: string; difference: number }>} [summary.shippingDifferenceItems]
+ * @property {Array<{ orderId: string; product: string; sku: string; difference: number }>} [summary.claims]
+ * @property {Array<{ orderId: string; product: string; sku: string; status: string; amount: number }>} [summary.logisticsClaimItems]
+ * @property {Array<{ [key: string]: unknown }>} products
+ * @property {Array<{ [key: string]: unknown }>} lossProducts
+ * @property {Array<{ [key: string]: unknown }>} fakeStarProducts
+ * @property {Array<{ [key: string]: unknown }>} claims
+ * @property {Array<{ [key: string]: unknown }>} returnedOrders
+ * @property {string[]} [detectedColumns]
+ * @property {boolean} [hasOrderIdColumn]
+ * @property {boolean} unlocked
+ * @property {(val: boolean) => void} setUnlocked
+ * @property {(val: boolean) => void} setPaid
+ * @property {Record<string, string>} hppInputs
+ * @property {(val: Record<string, string>) => void} setHppInputs
+ * @property {(productId: string | number, value: string | number) => void} onHppChange
+ * @property {(file: File) => void} onHppFileUpload
+ * @property {number} targetProfit
+ * @property {(val: number) => void} setTargetProfit
+ * @property {number} packingCost
+ * @property {(val: number) => void} setPackingCost
+ * @property {() => void} downloadExcel
+ * @property {() => void} onBackToHome
+ * @property {boolean} [isAlreadyPaid]
+ * @property {boolean} [isPaid]
+ * @property {(id: string, data: { isPaid: boolean; paid: boolean }) => void} [onUpdateHistory]
+ * @property {string | null} [historyId]
+ * @property {number} [adCost]
+ * @property {(val: number) => void} [onAdCostChange]
+ * @property {() => void} [onResetAll]
+ * @property {{ auditPrice?: number; bannerEnabled?: boolean } | null} [adminConfig]
+ * @property {string} [fileName]
+ * @property {string} [marketplace]
+ * @property {(type: string, payload: unknown) => void} [onRecordEvent]
+ * @property {Record<string, number>} [packingCostPerProduct]
+ * @property {(val: Record<string, number>) => void} [setPackingCostPerProduct]
+ */
+  /**
+   * @param {ResultsSectionProps} props
+   */
 export default function ResultsSection({
   summary,
   products,
@@ -57,7 +115,7 @@ export default function ResultsSection({
   onRecordEvent,
   packingCostPerProduct = {},
   setPackingCostPerProduct,
-}) {
+} ) {
   const [paymentSuccess, setPaymentSuccess] = useState(false)
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [showColumnDetails, setShowColumnDetails] = useState(false)
@@ -65,7 +123,7 @@ export default function ResultsSection({
   const [showPaymentConfirm, setShowPaymentConfirm] = useState(false)
   const [voucherCode, setVoucherCode] = useState('')
   const [voucherMessage, setVoucherMessage] = useState('')
-  const [voucherMessageType, setVoucherMessageType] = useState(null)
+  const [voucherMessageType, setVoucherMessageType] = useState('')
   const [adCostPeriod, setAdCostPeriod] = useState(adCost)
   const [cardsAnimated, setCardsAnimated] = useState(false)
   const [numbersAnimated, setNumbersAnimated] = useState(false)
@@ -77,7 +135,40 @@ export default function ResultsSection({
     return () => { clearTimeout(cardTimer); clearTimeout(numTimer) }
   }, [])
   const [isPriceTableZoomed, setIsPriceTableZoomed] = useState(false)
+  /** @type {{ current: HTMLDivElement | null }} */
   const netProfitSectionRef = useRef(null)
+  /** @type {{ current: HTMLDivElement | null }} */
+  const shippingDiffSectionRef = useRef(null)
+  /** @type {{ current: HTMLDivElement | null }} */
+  const hppInputTableRef = useRef(null)
+
+  // Build lookup map from products by SKU and orderId for resolving "Pesanan #..." fallback names
+  const productLookup = useMemo(() => {
+    const bySku = {}
+    const byOrderId = {}
+    for (const p of products) {
+      if (p.sku && p.sku !== '-') bySku[String(p.sku)] = p
+      if (p.orderId) byOrderId[String(p.orderId)] = p
+    }
+    return { bySku, byOrderId }
+  }, [products])
+
+  /** @param {{ product: string, sku: string | number, orderId: string | number }} c */
+  const resolveShippingProductName = (c) => {
+    const name = c.product || c.productName || ''
+    if (name.startsWith('Pesanan #')) {
+      if (c.sku && c.sku !== '-' && productLookup.bySku[String(c.sku)]) {
+        const matched = productLookup.bySku[String(c.sku)]
+        if (matched.name && !matched.name.startsWith('Pesanan #')) return matched.name
+      }
+      if (c.orderId && productLookup.byOrderId[String(c.orderId)]) {
+        const matched = productLookup.byOrderId[String(c.orderId)]
+        if (matched.name && !matched.name.startsWith('Pesanan #')) return matched.name
+      }
+      return 'Produk Tanpa Nama'
+    }
+    return name || 'Produk Tanpa Nama'
+  }
 
   // Sinkronkan adCostPeriod dengan prop adCost dari page.js agar
   // perubahan biaya iklan langsung tercermin di perhitungan Langkah 3
@@ -86,6 +177,9 @@ export default function ResultsSection({
   }, [adCost])
 
   useEffect(() => {
+    /**
+     * @param {KeyboardEvent} e
+     */
     const handleEsc = (e) => {
       if (e.key === 'Escape' && isPriceTableZoomed) setIsPriceTableZoomed(false)
     }
@@ -104,7 +198,7 @@ export default function ResultsSection({
       setUnlocked(true)
       setPaymentSuccess(true)
       setTimeout(() => {
-        netProfitSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        ;(hppInputTableRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }, 150)
       if (onUpdateHistory && historyId) {
         onUpdateHistory(historyId, { isPaid: true, paid: true })
@@ -116,8 +210,12 @@ export default function ResultsSection({
   }
 
 
+  /**
+   * @param {string | number} productId
+   * @param {string | number} value
+   */
   const handlePackingCostChange = (productId, value) => {
-    setPackingCostPerProduct((prev) => ({ ...prev, [productId]: value }))
+    setPackingCostPerProduct((/** @type {Record<string, number>} */ prev) => ({ ...prev, [productId]: Number(value) }))
   }
 
   const handleDownloadExcel = () => {
@@ -181,6 +279,9 @@ export default function ResultsSection({
     }
   }
 
+  /**
+   * @param {string} code
+   */
   const saveUsedVoucher = async (code) => {
     const used = await getUsedVouchers()
     if (!used.includes(code)) {
@@ -217,7 +318,7 @@ export default function ResultsSection({
         onRecordEvent('unlocks', { method: 'MASTER_VOUCHER', codeUsed: code })
       }
       setTimeout(() => {
-        netProfitSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        ;(hppInputTableRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }, 150)
       return
     }
@@ -253,7 +354,7 @@ export default function ResultsSection({
         }
       } catch {}
       setTimeout(() => {
-        netProfitSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        ;(hppInputTableRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }, 150)
       return
     }
@@ -268,8 +369,12 @@ const safePackingCost = isFinite(packingCost) ? packingCost : 0
 const computed = useMemo(() => {
   if (!summary) return null
 
-  // Total biaya packing dari summary (sudah dikalikan qty terjual per produk di normalizeProduct)
-  const totalBiayaPacking = Number(summary?.totalPacking || 0)
+  // Total biaya packing langsung dari products + packingCostPerProduct
+  // (summary.totalPacking dari parser sering 0; sumber kebenaran adalah input user di HppInputTable)
+  const totalBiayaPacking = (products || []).reduce(
+    (acc, p) => acc + Number(packingCostPerProduct[p.id] || 0) * Math.max(Number(p.unitsSold || 0), 1),
+    0
+  )
 
   const labaBersih =
     (summary?.settlementAmount || 0) -
@@ -352,7 +457,7 @@ const borderGlowStyle = `
           </div>
           <div className={`bg-white rounded-xl p-6 border border-red-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
             <div className="flex items-center gap-3 mb-3">
-              <TrendingDown className="w-5 h-5 text-red-600" />
+              <ArrowDown className="w-5 h-5 text-red-600" />
               <h3 className="font-semibold text-gray-900">− Total Potongan Marketplace</h3>
             </div>
             <p className={`text-3xl font-bold text-red-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.7s' }}>
@@ -403,7 +508,7 @@ const borderGlowStyle = `
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-              <TrendingDown className="w-4 h-4 text-red-600" />
+              <ArrowDown className="w-4 h-4 text-red-600" />
               Pecahan Potongan per Kolom Asli Excel
             </h3>
             <span className="text-xs text-gray-500">
@@ -421,7 +526,7 @@ const borderGlowStyle = `
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {summary?.deductionBreakdown?.length > 0 ? (
-                  summary.deductionBreakdown
+                  summary?.deductionBreakdown
                     .filter((item) => item.amount > 0)
                     // Blokir kolom non-finansial (tanggal/waktu/dll) agar tidak pernah muncul sebagai baris potongan di UI
                     .filter((item) => !isNonFinancialColumn(item.label))
@@ -449,8 +554,8 @@ const borderGlowStyle = `
                     {summary?.deductionBreakdown?.length > 0 ? (
                       <>
                         {(() => {
-                          const shownSum = summary.deductionBreakdown
-                            .filter((item) => item.amount > 0)
+                          const shownSum = summary?.deductionBreakdown
+                          .filter((item) => item.amount > 0)
                             .filter((item) => !isNonFinancialColumn(item.label))
                             .reduce((acc, item) => acc + Math.abs(item.amount || 0), 0)
                           const totalDeduction = Math.abs(summary?.totalGrossDeduction || 0)
@@ -500,31 +605,35 @@ const borderGlowStyle = `
         {/* ============================================================
            LANGKAH 2 — INPUT MODAL (HPP) & BIAYA PACKING PER PRODUK
            ============================================================ */}
-        <div className="text-center mb-6">
-          <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-2 text-shine">
-            Input Modal & Packing
-          </h2>
-          <p className="text-lg text-gray-600">
-            Silahkan Isi Harga Modal (HPP) & Biaya Packing per produk Untuk Mengetahui Status,Laba Bersih,Ataupun Rugi.
-          </p>
-        </div>
+        <div ref={hppInputTableRef} className={`mb-6 space-y-4 ${adminConfig?.bannerEnabled === true ? 'scroll-mt-40' : 'scroll-mt-24'}`}>
+          <div className="text-center">
+            <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-2 text-shine">
+              Input Modal & Packing
+            </h2>
+            <p className="text-lg text-gray-600">
+              Silahkan Isi Harga Modal (HPP) & Biaya Packing per produk Untuk Mengetahui Status,Laba Bersih,Ataupun Rugi.
+            </p>
+          </div>
 
-        <HppInputTable
-          products={products}
-          onHppChange={onHppChange}
-          packingCost={packingCost}
-          setPackingCost={setPackingCost}
-          packingCostPerProduct={packingCostPerProduct}
-          onPackingCostChange={handlePackingCostChange}
-          adCostPeriod={adCost}
-          onAdCostChange={onAdCostChange}
-          onResetAll={onResetAll}
-          totalAllUnits={summary?.totalAllUnits || 0}
-          totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
-          totalUnitsReturned={summary?.totalUnitsReturned || 0}
-          returnedOrders={returnedOrders}
-          isPaid={isPaid || isAlreadyPaid}
-        />
+          <div className="mb-6">
+            <HppInputTable
+              products={products}
+              onHppChange={onHppChange}
+              packingCost={packingCost}
+              setPackingCost={setPackingCost}
+              packingCostPerProduct={packingCostPerProduct}
+              onPackingCostChange={handlePackingCostChange}
+              adCostPeriod={adCost}
+              onAdCostChange={onAdCostChange}
+              onResetAll={onResetAll}
+              totalAllUnits={summary?.totalAllUnits || 0}
+              totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
+              totalUnitsReturned={summary?.totalUnitsReturned || 0}
+              returnedOrders={returnedOrders}
+              isPaid={isPaid || isAlreadyPaid}
+            />
+          </div>
+        </div>
 
         {/* Gerbang Pembayaran QRIS — ditampilkan sebelum pembayaran selesai */}
         {!isPaid && !isAlreadyPaid && (
@@ -690,6 +799,73 @@ const borderGlowStyle = `
           )}
 
             </div>
+            {/* === RINCIAN SELISIH ONGKIR (BEBAN PENJUAL) === */}
+            {((Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
+              .concat(Array.isArray(claims) ? claims : [])
+              .some((c) => (c.difference || 0) > 0)) && (
+              <div ref={shippingDiffSectionRef} className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
+                <div className="flex items-center gap-2 mb-3">
+                  <Truck className="w-5 h-5 text-blue-600" />
+                  <h4 className="font-bold text-blue-700">🔵 Rincian Selisih Ongkir (Beban Penjual)</h4>
+                </div>
+                <p className="text-sm text-gray-600 mb-3">
+                  Semua baris file dengan selisih ongkir beban penjual (Order reguler + penyesuaian ongkir/berat).
+                </p>
+                <table className="w-full text-sm border border-blue-200">
+                  <thead className="bg-blue-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Produk</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">No. Pesanan</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">SKU</th>
+                      <th className="px-4 py-3 text-right text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Nominal (Rp)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-blue-100">
+                    {(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
+                      .concat(Array.isArray(claims) ? claims : [])
+                      .filter((item, idx, self) =>
+                        idx === self.findIndex((i) =>
+                          i.orderId === item.orderId &&
+                          i.product === item.product &&
+                          i.difference === item.difference
+                        )
+                      )
+                      .filter((c) => (c.difference || 0) > 0)
+                      .map((c, idx) => (
+                        <tr key={`${c.orderId || '-'}ongkir-${idx}`}>
+                          <td className="px-4 py-3 text-gray-900 font-medium">{resolveShippingProductName(c)}</td>
+                          <td className="px-4 py-3 text-gray-600">{c.orderId || '-'}</td>
+                          <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
+                          <td className="px-4 py-3 text-right text-blue-600 font-semibold">
+                            {formatRupiah(c.difference)}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-blue-100 font-bold border-t border-blue-300">
+                      <td className="px-4 py-3 text-left text-blue-800" colSpan={3}>Total Selisih Ongkir</td>
+                      <td className="px-4 py-3 text-right text-blue-800">
+                        {formatRupiah(
+                          (Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
+                            .concat(Array.isArray(claims) ? claims : [])
+                            .filter((item, idx, self) =>
+                              idx === self.findIndex(
+                                (i) =>
+                                  i.orderId === item.orderId &&
+                                  i.product === item.product &&
+                                  i.difference === item.difference
+                                )
+                            )
+                            .filter((c) => (c.difference || 0) > 0)
+                            .reduce((acc, c) => acc + (c.difference || 0), 0)
+                        )}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
           </>
         ) : null}
 
@@ -731,7 +907,7 @@ const borderGlowStyle = `
                       ))}
                       <button
                         onClick={() => {
-                          const val = parseFloat(prompt('Masukkan target profit persen (contoh: 18):', (targetProfit * 100).toString()))
+                          const val = parseFloat(prompt('Masukkan target profit persen (contoh: 18):', (targetProfit * 100).toString()) || '')
                           if (!isNaN(val) && val > 0 && val < 100) setTargetProfit(val / 100)
                         }}
                         className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200"
@@ -780,7 +956,7 @@ const borderGlowStyle = `
                         ))}
                         <button
                           onClick={() => {
-                            const val = parseFloat(prompt('Masukkan target profit persen (contoh: 18):', (targetProfit * 100).toString()))
+                            const val = parseFloat(prompt('Masukkan target profit persen (contoh: 18):', (targetProfit * 100).toString()) || '')
                             if (!isNaN(val) && val > 0 && val < 100) setTargetProfit(val / 100)
                           }}
                           className="px-3.5 py-2 rounded-md text-sm font-semibold bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200"
@@ -834,82 +1010,6 @@ const borderGlowStyle = `
               </div>
             )}
 
-            {/* === RINCIAN SELISIH ONGKIR (BEBAN PENJUAL) === */}
-            {!isPriceTableZoomed && (() => {
-              const sdi = Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : []
-              const cl = Array.isArray(claims) ? claims : []
-              const merged = [...sdi, ...cl].filter((item, idx, self) =>
-                idx === self.findIndex(i =>
-                  i.orderId === item.orderId &&
-                  i.product === item.product &&
-                  i.difference === item.difference
-                )
-              )
-              return merged.some((c) => (c.difference || 0) > 0)
-            })() && (
-              <div className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Truck className="w-5 h-5 text-blue-600" />
-                  <h4 className="font-bold text-blue-700">🔵 Rincian Selisih Ongkir (Beban Penjual)</h4>
-                </div>
-                <p className="text-sm text-gray-600 mb-3">
-                  Semua baris file dengan selisih ongkir beban penjual (Order reguler + penyesuaian ongkir/berat).
-                </p>
-                <table className="w-full text-sm border border-blue-200">
-                  <thead className="bg-blue-50">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">No. Pesanan</th>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Produk</th>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">SKU</th>
-                      <th className="px-4 py-3 text-right text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Nominal (Rp)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-blue-100">
-                    {(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
-                      .concat(Array.isArray(claims) ? claims : [])
-                      .filter((item, idx, self) =>
-                        idx === self.findIndex(i =>
-                          i.orderId === item.orderId &&
-                          i.product === item.product &&
-                          i.difference === item.difference
-                        )
-                      )
-                      .filter((c) => (c.difference || 0) > 0)
-                      .map((c, idx) => (
-                        <tr key={`${c.orderId || '-'}-ongkir-${idx}`}>
-                          <td className="px-4 py-3 text-gray-900 font-medium">{c.orderId || '-'}</td>
-                          <td className="px-4 py-3 text-gray-600">{c.product || '-'}</td>
-                          <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
-                          <td className="px-4 py-3 text-right text-blue-600 font-semibold">
-                            {formatRupiah(c.difference)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-blue-100 font-bold border-t border-blue-300">
-                      <td className="px-4 py-3 text-left text-blue-800" colSpan="3">Total Selisih Ongkir</td>
-                      <td className="px-4 py-3 text-right text-blue-800">
-                        {formatRupiah(
-                          (Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
-                            .concat(Array.isArray(claims) ? claims : [])
-                            .filter((item, idx, self) =>
-                              idx === self.findIndex(
-                                (i) =>
-                                  i.orderId === item.orderId &&
-                                  i.product === item.product &&
-                                  i.difference === item.difference
-                              )
-                            )
-                            .filter((c) => (c.difference || 0) > 0)
-                            .reduce((acc, c) => acc + (c.difference || 0), 0)
-                        )}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
             {/* === RINCIAN KLAIM GANTI RUGI LOGISTIK (DANA MASUK) === */}
             {(summary?.logisticsClaimItems?.length || 0) > 0 && (
               <div className="mt-8 shrink-0 border border-emerald-200 bg-emerald-50/40 rounded-xl p-4 sm:p-6">
@@ -945,7 +1045,7 @@ const borderGlowStyle = `
                   </tbody>
                   <tfoot>
                     <tr className="bg-emerald-100 font-bold border-t border-emerald-300">
-                      <td className="px-4 py-3 text-left text-emerald-800" colSpan="4">
+                      <td className="px-4 py-3 text-left text-emerald-800" colSpan={4}>
                         Total Klaim Logistik
                       </td>
                       <td className="px-4 py-3 text-right text-emerald-800">
@@ -990,7 +1090,7 @@ const borderGlowStyle = `
             <div className="bg-white rounded-2xl p-8 md:p-12 shadow-2xl border border-blue-100 w-full max-w-md mx-4 transform transition-all duration-300 scale-100">
               <div className="flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
-                  <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
+                  <Loader className="w-6 h-6 text-blue-600 animate-spin" />
                 </div>
                 <div className="space-y-2">
                   <p className="text-lg font-semibold text-slate-900">

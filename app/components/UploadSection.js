@@ -6,9 +6,7 @@ import { useState, useRef, useEffect } from 'react'
 // file does not depend on the (unresolvable) `lucide-react` package. They accept
 // `className`/`size`/`color` props like lucide icons and honor Tailwind
 // `text-*` color utilities via stroke="currentColor".
-/**
- * @param {{ className?: string, [key: string]: any }} props
- */
+/** @param {{ className?: string, [key: string]: any }} props */
 const FileSpreadsheet = ({ className, ...props }) => (
   <svg
     className={className}
@@ -29,9 +27,7 @@ const FileSpreadsheet = ({ className, ...props }) => (
   </svg>
 )
 
-/**
- * @param {{ className?: string, [key: string]: any }} props
- */
+/** @param {{ className?: string, [key: string]: any }} props */
 const AlertCircle = ({ className, ...props }) => (
   <svg
     className={className}
@@ -101,8 +97,10 @@ export default function UploadSection({
 }) {
   const [dragActive, setDragActive] = useState(false)
   const [fileName, setFileName] = useState(null)
+  const [uploadedFiles, setUploadedFiles] = useState([]) // [{ name, role, status, mapping, headers, records }]
   const [error, setError] = useState(null)
   const [mappingInfo, setMappingInfo] = useState(null)
+  const [processingQueue, setProcessingQueue] = useState([]) // daftar file yang belum diproses
 
   // Reset semua state upload saat komponen mount/refresh agar tidak ada sisa state
   // yang menyebabkan tombol unggah tidak responsif pada klik pertama.
@@ -110,6 +108,8 @@ export default function UploadSection({
     setIsProcessing(false)
     setError(null)
     setFileName(null)
+    setUploadedFiles([])
+    setProcessingQueue([])
     setMappingInfo(null)
     setShowManualMapping(false)
     setUnmappedHeaders([])
@@ -126,6 +126,7 @@ export default function UploadSection({
   const [isProcessing, setIsProcessing] = useState(false)
   const fileInputRef = useRef(null)
   const yellowBoxRef = useRef(null)
+  const [downloadGuideModalOpen, setDownloadGuideModalOpen] = useState(false)
 
   // Auto-scroll ke kotak kuning "Tentukan Kolom yang Belum Dikenali" saat muncul
   useEffect(() => {
@@ -137,6 +138,8 @@ export default function UploadSection({
   const handleRetryUpload = () => {
     setError(null)
     setFileName(null)
+    setUploadedFiles([])
+    setProcessingQueue([])
     setMappingInfo(null)
     setShowManualMapping(false)
     setUnmappedHeaders([])
@@ -144,6 +147,50 @@ export default function UploadSection({
     setPendingRecords(null)
     setPendingHeaders(null)
     fileInputRef.current?.click()
+  }
+
+  /**
+   * Klasifikasi peran file: 'SETTLEMENT' (laporan keuangan/penghasilan) atau
+   * 'ORDER' (laporan pesanan). Deteksi 100% dinamis dari header + isi baris,
+   * tanpa hardcode nomor baris atau indeks kolom.
+   * @param {string[]} headers
+   * @param {Array} records
+   * @returns {'SETTLEMENT' | 'ORDER' | 'UNKNOWN'}
+   */
+  function classifyFileRole(headers, records) {
+    const headerTexts = (headers || []).map(h => String(h || '').toLowerCase())
+    const rowTexts = (records || []).slice(0, 10).flatMap(r =>
+      Object.values(r || {}).map(v => String(v || '').toLowerCase())
+    )
+    const allTexts = [...headerTexts, ...rowTexts]
+
+    // Indikator file SETTLEMENT / Income: ada total penghasilan, total settlement, dana cair
+    const hasSettlementKeywords = allTexts.some(t =>
+      t.includes('total penghasilan') ||
+      t.includes('total income') ||
+      t.includes('total settlement') ||
+      t.includes('dana cair') ||
+      t.includes('dana diterima') ||
+      t.includes('payout') ||
+      t.includes('laporan penghasilan penjual')
+    )
+    // Indikator file ORDER: ada status pesanan, no resi, opsi pengiriman, no pesanan, nama produk, sku, tanpa total penghasilan
+    const hasOrderKeywords = allTexts.some(t =>
+      t.includes('status pesanan') ||
+      t.includes('opsi pengiriman') ||
+      t.includes('no. resi') ||
+      t.includes('nomor resi') ||
+      t.includes('no resi') ||
+      t.includes('no. pesanan') ||
+      t.includes('no pesanan') ||
+      t.includes('nama produk') ||
+      t.includes('sku')
+    )
+
+    if (hasSettlementKeywords && !hasOrderKeywords) return 'SETTLEMENT'
+    if (hasOrderKeywords && !hasSettlementKeywords) return 'ORDER'
+    if (hasSettlementKeywords && hasOrderKeywords) return 'SETTLEMENT' // prioritas keuangan
+    return 'UNKNOWN'
   }
 
   const handleManualMappingChange = (header, fieldKey) => {
@@ -197,7 +244,15 @@ export default function UploadSection({
       }
     }
     
-    await onFileProcessed(pendingRecords, mergedMapping, pendingHeaders, fileName || 'file', {})
+    await onFileProcessed(
+      pendingRecords,
+      mergedMapping,
+      pendingHeaders,
+      fileName || 'file',
+      {},
+      marketplace,
+      uploadedFiles
+    )
   }
 
   const handleSkipManualMapping = async () => {
@@ -226,21 +281,25 @@ export default function UploadSection({
     setManualMapping({})
     setPendingRecords(null)
     setPendingHeaders(null)
-    await onFileProcessed(pendingRecords, autoMapping, pendingHeaders, fileName || 'file', {})
+    await onFileProcessed(
+      pendingRecords,
+      autoMapping,
+      pendingHeaders,
+      fileName || 'file',
+      {},
+      marketplace,
+      uploadedFiles
+    )
   }
 
   const handleFile = async (e) => {
-    // Baca file terlebih dahulu sebelum nilai input direset
-    const file = e.target.files[0]
-    if (!file) return
-    // Reset nilai input setelah file terbaca agar onChange selalu terpicu
-    // meskipun pengguna memilih file yang sama dengan sebelumnya. Tanpa reset
-    // ini, memilih file dengan nama yang sama tidak memicu onChange dan tampak
-    // seperti upload gagal di halaman beranda.
+    const files = Array.from(e.target.files || [])
+    if (files.length === 0) return
     e.target.value = ''
     setIsProcessing(true)
     setError(null)
-    await processFile(file)
+    setUploadedFiles([])
+    await processAllFilesInQueue(files)
     setIsProcessing(false)
   }
 
@@ -249,14 +308,125 @@ export default function UploadSection({
     setDragActive(false)
     setIsProcessing(true)
     setError(null)
-    const file = e.dataTransfer.files[0]
-    if (file) {
-      await processFile(file)
-      setIsProcessing(false)
-    } else {
-      setIsProcessing(false)
+    const files = Array.from(e.dataTransfer.files || [])
+    if (files.length > 0) {
+      setUploadedFiles([])
+      await processAllFilesInQueue(files)
+    }
+    setIsProcessing(false)
+  }
+
+  /**
+   * Proses semua file dalam antrian: validasi, parsing, klasifikasi,
+   * lalu simpan ke uploadedFiles. Setelah semua selesai, panggil onFileProcessed
+   * sekali dengan file SETTLEMENT utama dan daftar semua file untuk auto-merge.
+   */
+  const processAllFilesInQueue = async (files = []) => {
+    const queue = files.length > 0 ? files : [...processingQueue]
+    if (queue.length === 0) return
+
+    // Akumulasi hasil secara lokal agar tidak tergantung state yang belum render (stale closure)
+    const results = []
+
+    for (const file of queue) {
+      const validation = validateExcelFile(file)
+      if (!validation.valid) {
+        setError(validation.errorMessage)
+        continue
+      }
+
+      setError(null)
+      setFileName(file.name)
+
+      let headers, records
+      try {
+        const parsed = await parseExcelFile(file)
+        headers = parsed.headers
+        records = parsed.records
+
+        if (!headers || headers.length === 0) {
+          setError(NON_EXCEL_WARNING_MESSAGE)
+          continue
+        }
+
+        const role = classifyFileRole(headers, records)
+        const statusLabel =
+          role === 'SETTLEMENT' ? 'File Keuangan Terdeteksi' :
+          role === 'ORDER' ? 'File Pesanan Terdeteksi' :
+          'Peran File Tidak Diketahui'
+
+        // Deteksi marketplace dan mapping untuk setiap file
+        const detectedMarketplace = detectMarketplace(headers || [])
+        let effectiveMarketplace =
+          detectedMarketplace && detectedMarketplace !== 'generic'
+            ? detectedMarketplace
+            : marketplace
+
+        // Deteksi tipe file Shopee
+        const headerTexts = headers.map(h => String(h || '').toLowerCase())
+        const rowTexts = (records || []).slice(0, 10).flatMap(r =>
+          Object.values(r || {}).map(v => String(v || '').toLowerCase())
+        )
+        const allTexts = [...headerTexts, ...rowTexts]
+
+        const hasSalesReportPhrase = allTexts.some(t => t.includes('laporan penghasilan penjual'))
+        const hasOrderNo = allTexts.some(t => t.includes('no. pesanan') || t.includes('no pesanan') || t.includes('order no'))
+        const hasTotalIncome = allTexts.some(t => t.includes('total penghasilan') || t.includes('total income'))
+
+        if (hasSalesReportPhrase || (hasOrderNo && hasTotalIncome)) {
+          effectiveMarketplace = 'shopee'
+        }
+
+        const { mapping, requiredColumnConfidence } = smartMapHeaders(headers, effectiveMarketplace)
+
+        results.push({
+          name: file.name,
+          role,
+          status: statusLabel,
+          headers,
+          records,
+          mapping,
+          marketplace: effectiveMarketplace,
+          requiredColumnConfidence,
+        })
+      } catch (err) {
+        setError(err.message || NON_EXCEL_WARNING_MESSAGE)
+      }
+    }
+
+    setUploadedFiles(results)
+
+    console.log('[DEBUG MERGE] UploadSection: files received:', results.length, '| Settlement:', results.filter((f) => f.role === 'SETTLEMENT').length, '| Order:', results.filter((f) => f.role === 'ORDER').length, '| Unknown:', results.filter((f) => f.role === 'UNKNOWN').length)
+    console.log('[DEBUG MERGE] UploadSection: file roles:', results.map(f => ({ name: f.name, role: f.role })))
+
+    // Setelah semua file diunggah, cari file SETTLEMENT utama untuk diproses
+    const settlementFile = results.find((f) => f.role === 'SETTLEMENT')
+    if (settlementFile) {
+      const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence } = settlementFile
+      await onFileProcessed(
+        records,
+        mapping,
+        headers,
+        name,
+        requiredColumnConfidence,
+        mp,
+        results // pass semua file untuk auto-merge
+      )
+    } else if (results.length > 0) {
+      // Tidak ada file SETTLEMENT (Income). File ORDER atau UNKNOWN tidak bisa
+      // diproses sendirian karena tidak berisi total omzet dan dana cair.
+      // Minta pengguna untuk mengunggah file Settlement terlebih dahulu.
+      const orderCount = results.filter((f) => f.role === 'ORDER').length
+      setError(
+        orderCount > 0
+          ? 'File Pesanan terdetensi, tetapi file Settlement (Laporan Penghasilan/Income) belum diunggah. Silakan unggah kedua file sekaligus.'
+          : 'Tidak ada file Settlement (Laporan Penghasilan/Income) yang valid. Silakan unggah file Settlement terlebih dahulu.'
+      )
     }
   }
+
+  const isKnownMarketplace = (mp) =>
+    mp !== 'generic' && mp !== 'auto'
 
   const handleDragOver = (e) => {
     e.preventDefault()
@@ -265,166 +435,6 @@ export default function UploadSection({
 
   const handleDragLeave = () => {
     setDragActive(false)
-  }
-
-  const processFile = async (file) => {
-    const validation = validateExcelFile(file)
-    if (!validation.valid) {
-      setError(validation.errorMessage)
-      return
-    }
-    setError(null)
-    setFileName(file.name)
-    setMappingInfo(null)
-
-    // Hoist ke luar try agar catch block dapat mengaksesnya saat zero-safety
-    // dari page.js memicu manual mapping.
-    let headers, records
-    let isKnownMarketplace = false
-    let skipManualMapping = false
-
-    try {
-      const parsed = await parseExcelFile(file)
-      headers = parsed.headers
-      records = parsed.records
-      
-      // Pastikan headers tidak undefined sebelum diproses
-      if (!headers || headers.length === 0) {
-        setError(NON_EXCEL_WARNING_MESSAGE)
-        setIsProcessing(false)
-        setFileName(null)
-        return
-      }
-      
-      // === Deteksi platform dari header file (auto-detect marketplace) ===
-      // Untuk Blibli dan marketplace lainnya, gunakan hasil deteksi alih-alih
-      // prop marketplace ('auto') agar kolom Blibli langsung ter-alias dengan benar.
-      const detectedMarketplace = detectMarketplace(headers || [])
-      let effectiveMarketplace =
-        detectedMarketplace && detectedMarketplace !== 'generic'
-          ? detectedMarketplace
-          : marketplace
-
-      // Untuk marketplace yang dikenal (bukan generic/auto), lewati dialog
-      // mapping manual — native parser yang sesuai akan menangani analisis.
-      isKnownMarketplace =
-        effectiveMarketplace !== 'generic' && effectiveMarketplace !== 'auto'
-
-      // === Deteksi tipe file Shopee: Income.released atau Order.all ====
-      // Periksa header dan 10 baris pertama untuk deteksi yang handal
-      skipManualMapping = isKnownMarketplace
-      const headerTexts = headers.map(h => String(h || '').toLowerCase())
-      const rowTexts = (records || []).slice(0, 10).flatMap(r => Object.values(r || {}).map(v => String(v || '').toLowerCase()))
-      const allTexts = [...headerTexts, ...rowTexts]
-
-      const hasSalesReportPhrase = allTexts.some(t => t.includes('laporan penghasilan penjual'))
-      const hasOrderNo = allTexts.some(t => t.includes('no. pesanan') || t.includes('no pesanan') || t.includes('order no'))
-      const hasTotalIncome = allTexts.some(t => t.includes('total penghasilan') || t.includes('total income'))
-      const hasOrderAllKeys = allTexts.some(t => t.includes('status pesanan') || t.includes('opsi pengiriman') || t.includes('no. resi'))
-
-      if (hasSalesReportPhrase || (hasOrderNo && hasTotalIncome)) {
-        // File Income.released Shopee terdeteksi - lanjutkan analisis otomatis
-        // tidak perlu dialog mapping manual meskipun kolom Nama Produk tidak ada
-        effectiveMarketplace = 'shopee'
-        skipManualMapping = true
-      } else if (hasOrderAllKeys && !hasTotalIncome) {
-        setError('File yang Anda unggah adalah Laporan Pesanan (Order.all) yang tidak memuat rincian potongan biaya & dana cair Shopee. Silakan unduh file dari menu Shopee Seller Center: Keuangan -> Penghasilan Saya -> Sudah Dilepas (Income.released).')
-        setIsProcessing(false)
-        setFileName(null)
-        return
-      }
-
-      const { mapping, requiredColumnConfidence } = smartMapHeaders(
-        headers,
-        effectiveMarketplace
-      )
-
-      // === Strict Confidence Check: kolom wajib (productPrice & settlementAmount) ===
-      // Jika skor keyakinan untuk Omzet Kotor atau Dana Bersih Cair di bawah 80,
-      // artinya nama kolom asing dari marketplace yang tidak dikenali. Jangan tebak
-      // kolom acak—picu Fallback Manual Mapping agar pengguna memilih kolom yang benar.
-      const requiredConfidenceBelowThreshold =
-        (requiredColumnConfidence.productPrice !== undefined && requiredColumnConfidence.productPrice < 80) ||
-        (requiredColumnConfidence.settlementAmount !== undefined && requiredColumnConfidence.settlementAmount < 80)
-
-      // === Zero-Safety Trigger: untuk platform yang terdeteksi (bukan generic/auto),
-      // langsung lanjutkan analisis karena dispatchParseReport di page.js akan
-      // menggunakan native parser yang tepat (nativeParseBlibli untuk Blibli).
-      // Hanya jalankan calculateAnalysis untuk marketplace 'generic' atau 'auto'.
-      let totalGross = 0
-      let settlementAmount = 0
-
-      if (records.length > 0 && !isKnownMarketplace) {
-        const { summary } = calculateAnalysis(
-          records,
-          mapping,
-          {},
-          effectiveMarketplace
-        )
-        totalGross = summary.totalGross || 0
-        settlementAmount = summary.settlementAmount || 0
-      }
-      if (
-        records.length > 0 &&
-        !isKnownMarketplace &&
-        !skipManualMapping &&
-        (requiredConfidenceBelowThreshold ||
-          totalGross <= 0 ||
-          settlementAmount <= 0)
-      ) {
-        setPendingRecords(records)
-        setPendingHeaders(headers)
-        // Semua header tersedia agar pengguna dapat memilih ulang semua kolom
-        setUnmappedHeaders(headers)
-        setManualMapping({})
-        setShowManualMapping(true)
-        setError(null)
-        return
-      }
-
-      // Deteksi kolom yang belum ter-alias (tidak muncul di nilai mapping).
-      // Kolom non-utama yang belum dikenali diabaikan — kotak kuning HANYA muncul
-      // jika kolom wajib (Omzet Kotor / Dana Bersih Cair) confidence < 80 atau nilainya <= 0.
-      const mappedColumnNames = new Set(
-        Object.values(mapping).map((h) => normalizeHeader(h))
-      )
-      const unmappedHeaders = headers.filter(
-        (h) => !mappedColumnNames.has(normalizeHeader(h))
-      )
-
-      setMappingInfo({ headers, mapping, mappedCount: Object.keys(mapping).length })
-      
-      // Catat event upload ke admin analytics
-      if (onRecordEvent) {
-        onRecordEvent('uploads', { fileName: file.name, headers: headers.length })
-      }
-      
-      await onFileProcessed(records, mapping, headers, file.name, requiredColumnConfidence, effectiveMarketplace)
-    } catch (err) {
-      // Jika page.js melempar sinyal zero-safety (total omzet/dana cair nol),
-      // tampilkan kotak kuning Fallback Manual Mapping alih-alih dialog error.
-      if (err.message === 'ZERO_SAFETY_TRIGGERED' && records && records.length > 0) {
-        // Untuk marketplace yang dikenal (Shopee, TikTok, Tokopedia, Lazada, Blibli)
-        // atau jika skipManualMapping already true, jangan tampilkan dialog mapping
-        // manual — native parser yang sesuai akan menangani analisis meski nilai nol.
-        if (isKnownMarketplace || skipManualMapping) {
-          setIsProcessing(false)
-          setError('Format file tidak dikenali atau data laporan kosong. Pastikan file laporan dari Seller Center yang benar dan belum diedit manual.')
-          return
-        }
-        setPendingRecords(records)
-        setPendingHeaders(headers)
-        // Semua header tersedia agar pengguna dapat memilih ulang semua kolom
-        setUnmappedHeaders(headers)
-        setManualMapping({})
-        setShowManualMapping(true)
-        setError(null)
-        setIsProcessing(false)
-        return
-      }
-      setError(err.message || NON_EXCEL_WARNING_MESSAGE)
-      setIsProcessing(false)
-    }
   }
 
   // Hitung apakah tombol "Lewati" boleh ditekan: kolom wajib (productPrice & settlementAmount)
@@ -470,11 +480,11 @@ export default function UploadSection({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-8">
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mb-2">
-            Mulai Analisis Sekarang
+            Upload Laporan Excel / CSV Marketplace Anda
           </h2>
           <p className="text-sm text-slate-500 max-w-xl mx-auto">
-            Unggah laporan penjualan marketplace dan dapatkan analisis profit
-            yang akurat dalam hitungan detik. Tidak perlu daftar akun.
+            Pilih atau tarik 1 file maupun 2 file sekaligus — sistem otomatis
+            mengenali marketplace & jenis laporannya.
           </p>
         </div>
 
@@ -516,6 +526,7 @@ export default function UploadSection({
                   id="uploadFileInput"
                   type="file"
                   accept=".xlsx,.csv"
+                  multiple
                   className="file-input-hidden"
                   onChange={handleFile}
                 />
@@ -531,6 +542,69 @@ export default function UploadSection({
               <div className="mt-8 flex items-center gap-2 justify-center text-sm text-emerald-700 font-medium bg-emerald-50/50 px-4 py-3 rounded-xl inline-block border border-emerald-100">
                 <span className="w-5 h-5 text-emerald-600">✓</span>
                 {fileName} siap dianalisis
+              </div>
+            )}
+
+            {/* Daftar file yang diunggah dengan badge status peran */}
+            {uploadedFiles.length > 0 && (
+              <div className="mt-8 w-full">
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    File Terdeteksi ({uploadedFiles.length})
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {uploadedFiles.map((f) => {
+                    const roleBadge =
+                      f.role === 'SETTLEMENT'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                        : f.role === 'ORDER'
+                          ? 'bg-blue-50 text-blue-700 border-blue-100'
+                          : 'bg-slate-100 text-slate-500 border-slate-200';
+                    const roleLabel =
+                      f.role === 'SETTLEMENT'
+                        ? 'File Keuangan Terdeteksi'
+                        : f.role === 'ORDER'
+                          ? 'File Pesanan Terdeteksi'
+                          : 'Peran File Tidak Diketahui';
+                    return (
+                      <div
+                        key={f.name}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-sm ${
+                          f.role === 'SETTLEMENT' ? 'border-emerald-100' : f.role === 'ORDER' ? 'border-blue-100' : 'border-slate-200'
+                        } bg-white`}
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <span className="text-slate-600 truncate max-w-[220px]">{f.name}</span>
+                          <span
+                            className={`text-xs font-medium px-2 py-0.5 rounded-full border ${roleBadge}`}
+                          >
+                            {roleLabel}
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setUploadedFiles((prev) => prev.filter((x) => x.name !== f.name));
+                            if (uploadedFiles.length === 1) {
+                              setFileName(null);
+                              setError(null);
+                              setMappingInfo(null);
+                              setShowManualMapping(false);
+                              setUnmappedHeaders([]);
+                              setManualMapping({});
+                              setPendingRecords(null);
+                              setPendingHeaders(null);
+                            }
+                          }}
+                          className="text-xs text-slate-400 hover:text-red-500 transition-colors p-1"
+                          title="Hapus file"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -622,6 +696,41 @@ export default function UploadSection({
               </div>
             )}
 
+            {/* Kotak panduan upload untuk pedagang */}
+            <div className="mt-8 p-5 bg-slate-50 border border-slate-200 rounded-2xl shadow-sm">
+              <h4 className="font-semibold text-slate-900 text-sm mb-3 flex items-center gap-2">
+                <span className="w-5 h-5 text-slate-600">📋</span>
+                Panduan Upload
+              </h4>
+              <div className="space-y-3 text-sm text-slate-600">
+                <div className="flex gap-2">
+                  <span className="text-emerald-600 font-bold text-xs">✓</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Rekomendasi Paling Lengkap (Upload 2 File Sekaligus):</span>
+                    <span className="ml-1">Unggah Laporan Penghasilan (Settlement/Income) + Laporan Pesanan (Order) dari periode tanggal yang sama agar potongan admin 100% akurat sekaligus mengelompokkan Nama Produk & SKU untuk input modal HPP.</span>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <span className="text-blue-600 font-bold text-xs">✓</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Mode Cepat (Upload 1 File):</span>
+                    <span className="ml-1">Bisa unggah Laporan Penghasilan saja untuk cek dana cair & kebocoran biaya, atau Laporan Pesanan saja.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tombol bantuan accordion cara unduh file asli */}
+            <div className="mt-6">
+              <button
+                onClick={() => setDownloadGuideModalOpen(true)}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900 transition-colors"
+              >
+                <span className="w-4 h-4 text-slate-400">ⓘ</span>
+                Cara unduh file asli di Seller Center
+              </button>
+            </div>
+
             {/* Gerbang 1 — Jaminan Transparansi 100% Gratis Cek Awal */}
             <div className="mt-6 p-5 bg-blue-50 border border-blue-200 rounded-2xl shadow-sm">
               <div className="flex items-start gap-3 mb-2">
@@ -648,7 +757,67 @@ export default function UploadSection({
             <span>✓ Multi-Marketplace</span>
           </div>
         </div>
+    {/* Modal Panduan Unduhan File Asli Seller Center */}
+        {downloadGuideModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" />
+            <div className="bg-white rounded-2xl p-8 md:p-12 shadow-2xl border border-slate-200 w-full max-w-lg mx-4 transform transition-all duration-300 scale-100">
+              <div className="flex items-start gap-3 mb-6">
+                <span className="w-6 h-6 text-slate-600 flex-shrink-0">ⓘ</span>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm mb-1">Cara Unduh File Asli di Seller Center</h3>
+                  <p className="text-sm text-slate-500">Panduan lokasi menu unduhan laporan untuk setiap marketplace.</p>
+                </div>
+              </div>
+              <div className="space-y-3 text-sm text-slate-600">
+                <div className="flex gap-3 mb-2">
+                  <span className="w-5 h-5 text-emerald-600 rounded-full flex-shrink-0 text-xs flex items-center justify-center">S</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Shopee:</span>
+                    <span className="ml-1">Seller Center → Keuangan → Penghasilan Saya → Sudah Dilepas (Income.released) → Unduh</span>
+                  </div>
+                </div>
+                <div className="flex gap-3 mb-2">
+                  <span className="w-5 h-5 text-emerald-600 rounded-full flex-shrink-0 text-xs flex items-center justify-center">T</span>
+                  <div>
+                    <span className="font-medium text-slate-800">TikTok Shop:</span>
+                    <span className="ml-1">Seller Center → Order Management → Laporan → Unduh Laporan Pesanan & Keuangan</span>
+                  </div>
+                </div>
+                <div className="flex gap-3 mb-2">
+                  <span className="w-5 h-5 text-emerald-600 rounded-full flex-shrink-0 text-xs flex items-center justify-center">T</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Tokopedia:</span>
+                    <span className="ml-1">Seller Center → Keuangan → Laporan Penghasilan → Unduh</span>
+                  </div>
+                </div>
+                <div className="flex gap-3 mb-2">
+                  <span className="w-5 h-5 text-emerald-600 rounded-full flex-shrink-0 text-xs flex items-center justify-center">L</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Lazada:</span>
+                    <span className="ml-1">Lazada Center → Keuangan → Payout → Unduh Laporan Settlement</span>
+                  </div>
+                </div>
+                <div className="flex gap-3 mb-2">
+                  <span className="w-5 h-5 text-emerald-600 rounded-full flex-shrink-0 text-xs flex items-center justify-center">B</span>
+                  <div>
+                    <span className="font-medium text-slate-800">Blibli:</span>
+                    <span className="ml-1">Blibli Seller Center → Laporan → Keuangan → Unduh Laporan Penghasilan</span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
+                <button
+                  onClick={() => setDownloadGuideModalOpen(false)}
+                  className="px-6 py-2 btn-gradient text-white rounded-xl font-semibold shadow-premium hover:shadow-xl transition-colors"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-    </section>
-  )
+      </section>
+  );
 }

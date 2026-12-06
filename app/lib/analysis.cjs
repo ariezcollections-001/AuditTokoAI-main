@@ -39,7 +39,10 @@ const STRICT_DEDUCTION_BLACKLIST = [
   'ditanggung platform', 'ditanggung shopee', 'ditanggung tokopedia',
   // Retur/Klaim & Metadata
   'refund amount', 'return shipping fee', 'lost / damaged claim',
-  'order no', 'sku', 'quantity', 'status', 'date'
+  'order no', 'sku', 'quantity', 'status', 'date',
+  // Kolom teks/kode (bukan nominal): jangan pernah diekstrak sebagai potongan biaya
+  'kode voucher', 'voucher code', 'nama kurir', 'jasa kirim',
+  'no. resi', 'no resi', 'nomor resi', 'username'
 ]
 
 /**
@@ -792,8 +795,98 @@ const TIKTOK_COLUMN_ALIASES = getTikTokColumnAliases()
 const TOKOPEDIA_COLUMN_ALIASES = getTokopediaColumnAliases()
 const LAZADA_COLUMN_ALIASES = getLazadaColumnAliases()
 
+// ---------- Kamus Alias Khusus Shopee (Isolasi - Hanya Jalur Shopee) ----------
+// Deep-copy ALIASES (global) lalu tambahkan variasi Shopee (ID & EN) tanpa duplikasi.
+// Tidak mengubah ALIASES global maupun kamus marketplace lain (TikTok, Tokopedia, Lazada, Blibli).
+function getShopeeColumnAliases() {
+  const sh = {}
+  for (const [key, list] of Object.entries(ALIASES)) sh[key] = [...list]
+
+  const _add = (key, list) => {
+    if (!sh[key]) sh[key] = []
+    for (const a of list) {
+      const na = String(a).toLowerCase().trim()
+      if (!sh[key].some(x => String(x).toLowerCase().trim() === na)) sh[key].push(a)
+    }
+  }
+
+  // --- Order ID / Nomor Pesanan ---
+  _add('orderId', ['No. Pesanan', 'Nomor Pesanan', 'Order ID', 'Order SN', 'Order Number'])
+
+  // --- Tanggal / Waktu (kunci baru, tidak ada di ALIASES global) ---
+  sh['tanggalWaktu'] = [
+    'Tanggal Dana Dilepaskan', 'Waktu Pesanan Dibuat', 'Waktu Pesanan Selesai',
+    'Waktu Pembayaran Dilakukan', 'Payout Completed Time', 'Order Creation Date',
+    'Order Complete Time', 'Release Time'
+  ]
+
+  // --- Harga Bruto / Omzet Kotor ---
+  _add('productPrice', [
+    'Harga Asli Produk', 'Harga Awal', 'Total Harga Produk', 'Original Product Price',
+    'Original Price', 'Product Subtotal', 'Merchandise Subtotal'
+  ])
+
+  // --- Diskon Produk ---
+  _add('sellerDiscount', [
+    'Total Diskon Produk', 'Diskon Produk dari Shopee', 'Total Diskon', 'Diskon Dari Penjual',
+    'Diskon Dari Shopee', 'Paket Diskon', 'Paket Diskon (Diskon dari Penjual)',
+    'Paket Diskon (Diskon dari Shopee)', 'Product Discount', 'Seller Discount',
+    'Shopee Discount', 'Bundle Deal Discount'
+  ])
+
+  // --- Pengembalian Dana (Refund) ---
+  _add('refund', [
+    'Jumlah Pengembalian Dana ke Pembeli', 'Pengembalian Dana', 'Total Pengembalian Dana',
+    'Refund Amount', 'Buyer Refund Amount', 'Return Refund Amount'
+  ])
+
+  // --- Voucher & Koin Penjual ---
+  _add('voucher', [
+    'Voucher Ditanggung Penjual', 'Cashback Koin Ditanggung Penjual', 'Cashback Koin',
+    'Promo Gratis Ongkir dari Penjual', 'Seller Voucher', 'Voucher Sponsored by Seller',
+    'Coin Cashback Sponsored by Seller', 'Seller Coin Cashback'
+  ])
+
+  // --- Ongkos Kirim & Selisih Ongkir ---
+  _add('shippingFee', [
+    'Ongkir Dibayar Pembeli', 'Ongkos Kirim Dibayar oleh Pembeli',
+    'Diskon Ongkir Ditanggung Jasa Kirim', 'Gratis Ongkir dari Shopee',
+    'Ongkir yang Diteruskan oleh Shopee ke Jasa Kirim', 'Buyer Paid Shipping Fee',
+    'Shipping Fee Paid by Buyer', 'Shipping Rebate From Shopee', 'Actual Shipping Fee',
+    'Reverse Shipping Fee', 'Shipping Fee Charged by Logistic'
+  ])
+  _add('shippingDifference', [
+    'Estimasi Potongan Biaya Pengiriman', 'Perkiraan Ongkos Kirim'
+  ])
+
+  // --- Ongkir Retur / Biaya Hangus Retur ---
+  _add('refund', [
+    'Ongkos Kirim Pengembalian Barang', 'Pengembalian Biaya Kirim', 'Return Shipping Fee',
+    'Failed Delivery Shipping Fee'
+  ])
+
+  // --- Biaya Administrasi, Layanan, Transaksi & Komisi ---
+  _add('adminFee', ['Biaya Administrasi', 'Admin Fee', 'Administration Fee'])
+  _add('serviceFee', ['Biaya Layanan', 'Service Fee'])
+  _add('transactionFee', ['Biaya Transaksi', 'Transaction Fee'])
+  _add('amsCommission', ['Biaya Komisi AMS', 'AMS Commission Fee'])
+  _add('premium', ['Premi', 'Insurance Premium'])
+  _add('orderProcessFee', ['Biaya Pemrosesan Pesanan', 'Order Processing Fee'])
+  _add('platformFee', ['Biaya Program', 'Program Fee'])
+
+  // --- Dana Bersih Cair / Total Penghasilan ---
+  _add('settlementAmount', [
+    'Total Penghasilan', 'Total Pembayaran', 'Total Released Amount',
+    'Total Settlement Amount', 'Net Income', 'Escrow Amount'
+  ])
+
+  return sh
+}
+
+const SHOPEE_COLUMN_ALIASES = getShopeeColumnAliases()
+
 const MARKETPLACE_ALIASES = {
-  shopee: ALIASES,
+  shopee: SHOPEE_COLUMN_ALIASES,
   tiktok: TIKTOK_COLUMN_ALIASES,
   tokopedia: TOKOPEDIA_COLUMN_ALIASES,
   lazada: LAZADA_COLUMN_ALIASES,
@@ -854,6 +947,7 @@ const MARKETPLACE_COLUMNS = {
  * Get column aliases for a specific marketplace
  */
 function getMarketplaceAliases(marketplace) {
+  if (marketplace === 'shopee') return SHOPEE_COLUMN_ALIASES
   return buildMergedAliases(marketplace)
 }
 
@@ -907,7 +1001,7 @@ function smartMapHeaders(rawHeaders, marketplace = 'auto') {
 
   // Kamus gabungan seluruh marketplace (auto maupun spesifik) agar deteksi
   // lintas marketplace selalu aktif.
-  const aliases = buildMergedAliases(marketplace)
+  const aliases = (marketplace === 'shopee') ? SHOPEE_COLUMN_ALIASES : buildMergedAliases(marketplace)
 
   // Ambang keyakinan untuk kolom wajib (productPrice & settlementAmount).
   // Jika di bawah 80, dianggap tidak yakin +������� memicu Fallback Manual Mapping.
@@ -921,12 +1015,23 @@ function smartMapHeaders(rawHeaders, marketplace = 'auto') {
   // Kolom yang dikenal mendapatkan skor +��Ǧ-� 85 (alias eksak 100, substring 85,
   // pola akar kata 90), sehingga kotak kuning tidak muncul secara tidak perlu.
   // ============================================================================
+  // Deteksi kolom kuantitas tingkat order (total item per keranjang/pesanan),
+  // BUKAN kuantitas per item baris. Kolom seperti "Jumlah Produk di Pesan" /
+  // "Total Quantity in Order" tidak boleh dipetakan sebagai quantity per-item.
+  function isOrderLevelQtyColumn(header) {
+    const h = String(header || '').toLowerCase()
+    return /di pesan|in order|keranjang|cart|total quantity|total qty|jumlah produk di pesan/i.test(h)
+  }
+
   for (const [key, aliasList] of Object.entries(aliases)) {
     let bestScore = 0
     let bestIdx = -1
     for (let i = 0; i < headers.length; i++) {
       if (usedIndices.has(i)) continue
       const { cleanFull, cleanBase } = normalizedDeep[i]
+
+      // Jika key quantity, lewati kolom kuantitas tingkat order (total per keranjang/pesanan)
+      if (key === 'quantity' && isOrderLevelQtyColumn(cleanFull)) continue
 
       // Pencocokan alias eksak terhadap kedua versi normalisasi
       for (const a of aliasList) {
@@ -960,6 +1065,30 @@ function smartMapHeaders(rawHeaders, marketplace = 'auto') {
       }
     } else if (REQUIRED_COLUMNS.includes(key)) {
       requiredColumnConfidence[key] = bestScore
+    }
+  }
+
+  // ============================================================================
+  // PASTIKAN productName SELALU TERMAP (threshold lebih rendah, tidak memicu kotak kuning)
+  // Karena productName bukan required column, mungkin terlewat jika skor < 85.
+  // Namun kita butuh nama produk untuk returnedOrders dan shippingDifferenceItems.
+  // ============================================================================
+  if (!mapping.productName) {
+    const productAliasList = aliases.productName || []
+    for (let i = 0; i < headers.length; i++) {
+      if (usedIndices.has(i)) continue
+      const { cleanFull, cleanBase } = normalizedDeep[i]
+      for (const a of productAliasList) {
+        let score = scoreMatch(cleanFull, a)
+        const scoreBase = scoreMatch(cleanBase, a)
+        if (scoreBase > score) score = scoreBase
+        if (score >= 55 && score > 0) {  // threshold lebih rendah untuk productName
+          mapping.productName = headers[i]
+          usedIndices.add(i)
+          break
+        }
+      }
+      if (mapping.productName) break
     }
   }
 
@@ -1237,7 +1366,23 @@ function scanAllSheets(workbook) {
       continue
     }
 
-    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
+    const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1')
+    const rows = []
+    for (let R = range.s.r; R <= range.e.r; ++R) {
+      const row = []
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: R, c: C })]
+        if (cell) {
+          // Prefer formatted string value (cell.w) to preserve number formatting.
+          // This prevents XLSX from misinterpreting Indonesian-format numbers
+          // like "125.850" (125 ribu 850) as JavaScript number 125.85.
+          row.push(cell.w !== undefined ? cell.w : cell.v !== undefined ? cell.v : '')
+        } else {
+          row.push('')
+        }
+      }
+      rows.push(row)
+    }
     if (rows.length <= headerRowIdx + 1) continue
 
     const headers = rows[headerRowIdx].map(h => String(h || '').trim())
@@ -2747,16 +2892,16 @@ function generateMassUpdateExcel(
       finalRecommendedPrice > 0
         ? finalRecommendedPrice * (1 - computedFeeRate)
         : 0
-    const realProfitPerUnit =
+    let realProfitPerUnit =
       finalRecommendedPrice > 0 ? realNetRevenue - totalModalUnit : 0
-    const realMarginPercent =
+    let realMarginPercent =
       finalRecommendedPrice > 0
         ? (realProfitPerUnit / finalRecommendedPrice) * 100
         : 0
 
     const hasHpp = hppValue > 0 || packingCostVal > 0
 
-    const priceDiff = hasHpp ? (finalRecommendedPrice - oldPrice) : 0
+    let priceDiff = hasHpp ? (finalRecommendedPrice - oldPrice) : 0
 
     let statusBaru
     const isMarginAboveTarget = finalRecommendedPrice > 0 && finalRecommendedPrice < oldPrice
@@ -2776,6 +2921,17 @@ function generateMassUpdateExcel(
       oldPrice > 0
         ? oldPrice - marketplaceDeductionPerUnit - totalModalUnit
         : 0
+
+    // === ANTI-TURUN HARGA ===
+    // Jika status "Sehat (Harga Lama Sudah di Atas Target)" berarti Harga Jual Lama
+    // sudah memberikan margin di atas target. Jangan turunkan harga ke target 15%,
+    // pertahankan Harga Jual Lama agar pedagang tidak rugi saat ekspor.
+    if (statusBaru === 'Sehat (Harga Lama Sudah di Atas Target)') {
+      finalRecommendedPrice = oldPrice
+      priceDiff = 0
+      realProfitPerUnit = oldProfitPerUnit
+      realMarginPercent = oldPrice > 0 ? (oldProfitPerUnit / oldPrice) * 100 : 0
+    }
 
     rows.push({
       no: rows.length + 1,
@@ -2883,7 +3039,16 @@ function generateMassUpdateExcel(
   const totalGross = Number(summary?.totalGross || 0)
   const totalGrossDeduction = Number(summary?.totalGrossDeduction || 0)
   const settlementAmount = Number(summary?.settlementAmount || 0)
-  const totalHpp = Number(summary?.totalHpp || 0)
+  // Hitung Total Modal HPP langsung dari array produk aktif (hpp × unitsSold),
+  // agar tidak nol meskipun summary lama belum terisi. Sumber kebenaran adalah
+  // state produk yang diedit user di HppInputTable, bukan summary parser.
+  let totalHppFromProducts = 0
+  for (const p of products) {
+    const hppValue = Number(p.hpp) || 0
+    const units = Math.max(p.unitsSold || 0, 1)
+    totalHppFromProducts += hppValue * units
+  }
+  const totalHpp = totalHppFromProducts > 0 ? totalHppFromProducts : Number(summary?.totalHpp || 0)
   // Hitung Total Biaya Packing langsung dari products (packingPerUnit � unitsSold per produk)
   let totalPackingFromProducts = 0
   for (const p of products) {
@@ -3517,6 +3682,32 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   Object.entries(tikTokDeductionCols).forEach(([k, label]) => {
     if (!deductionBreakdownMap[k]) deductionBreakdownMap[k] = { label, amount: 0 }
   })
+  // ============================================================================
+  // FALLBACK deteksi kolom utama untuk TikTok Shop (tanpa mapping dari
+  // smartMapHeaders). Jika pemetaan otomatis melewatkan kolom wajib,
+  // gunakan deteksi berbasis kata kunci agar hasil tidak Rp 0.
+  // ============================================================================
+  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbQuantityCol, fbStatusCol, fbTypeCol
+  if (rows.length > 0) {
+    for (const h of Object.keys(rows[0])) {
+      const hl = String(h).toLowerCase()
+      if (!fbOrderIdCol && (hl.includes('order id') || hl.includes('order details id') || hl.includes('no order') || hl.includes('nomor pesanan') || hl.includes('adjustment id'))) fbOrderIdCol = h
+      if (!fbProductNameCol && (hl.includes('product name') || hl.includes('nama produk') || hl.includes('item name') || hl.includes('nama barang'))) fbProductNameCol = h
+      if (!fbSettlementCol && (hl.includes('settlement amount') || hl.includes('total settlement') || hl.includes('total pendapatan') || hl.includes('dana cair') || hl.includes('dana diterima'))) fbSettlementCol = h
+      if (!fbProductPriceCol && (hl.includes('total revenue') || hl.includes('product price') || hl.includes('harga jual') || hl.includes('subtotal before discounts') || hl.includes('gross product sales') || hl.includes('total product sales'))) fbProductPriceCol = h
+      if (!fbQuantityCol && (hl.includes('quantity') || hl.includes('qty') || hl.includes('jumlah') || hl.includes('terjual'))) fbQuantityCol = h
+      if (!fbStatusCol && (hl.includes('order status') || hl.includes('status pesanan') || hl.includes('status order'))) fbStatusCol = h
+      if (!fbTypeCol && (hl.includes('type') || hl.includes('transaction type') || hl.includes('jenis transaksi'))) fbTypeCol = h
+    }
+  }
+  // Terapkan fallback mapping jika mapping utama tidak tersedia
+  if (!mapping.orderId && fbOrderIdCol) mapping.orderId = fbOrderIdCol
+  if (!mapping.productName && fbProductNameCol) mapping.productName = fbProductNameCol
+  if (!mapping.settlementAmount && fbSettlementCol) mapping.settlementAmount = fbSettlementCol
+  if (!mapping.productPrice && fbProductPriceCol) mapping.productPrice = fbProductPriceCol
+  if (!mapping.quantity && fbQuantityCol) mapping.quantity = fbQuantityCol
+  if (!mapping.status && fbStatusCol) mapping.status = fbStatusCol
+  if (!mapping.transactionType && fbTypeCol) mapping.transactionType = fbTypeCol
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
   let originalIndexCounter = 0
@@ -3847,7 +4038,7 @@ function normalizeProduct(p, hppInputs, originalIndex, packingCostPerProduct = {
   const hpp = p.hpp || 0, hppT = hpp * uss, pcv = Number(packingCostPerProduct[p.id] || p.packingCostPerUnit || 0), tp = pcv * uss
   const np = sas - hppT - tp, nm = sa > 0 ? (np / sa) * 100 : 0
   const cat = np < 0 ? 'loss' : (nm < 15 && uss >= 5 ? 'fakestar' : 'normal')
-  return { id: p.id, name: p.name, sku: p.sku, orders: p.orders || 0, unitsSold: us, unitsSoldSuccess: uss, unitsSoldReturned: usr, grossRevenue: gr, settlementAmount: sa, settlementAmountSuccess: sas, marketplaceFees: mf, shippingCost: sc, refunds: rf, extraCosts: ec, hpp, hppTotal: hppT, hppAutoEstimate: 0, netProfit: isFinite(np) ? np : 0, netMargin: isFinite(nm) ? nm : 0, category: cat, recommendedPrice: 0, packingCostPerUnit: pcv, totalPackingProduk: tp, uniqueOrderCount: p.uniqueOrderCount || 0, originalColumns: p.originalColumns || {} }
+  return { id: p.id, name: p.name, sku: p.sku, variation: p.variation || '', orders: p.orders || 0, unitsSold: us, unitsSoldSuccess: uss, unitsSoldReturned: usr, grossRevenue: gr, settlementAmount: sa, settlementAmountSuccess: sas, marketplaceFees: mf, shippingCost: sc, refunds: rf, extraCosts: ec, hpp, hppTotal: hppT, hppAutoEstimate: 0, netProfit: isFinite(np) ? np : 0, netMargin: isFinite(nm) ? nm : 0, category: cat, recommendedPrice: 0, packingCostPerUnit: pcv, totalPackingProduk: tp, uniqueOrderCount: p.uniqueOrderCount || 0, originalColumns: p.originalColumns || {} }
 }
 
 function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
@@ -3861,7 +4052,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   let originalIndexCounter = 0
 
   // Fallback deteksi kolom utama untuk file Shopee Income.released (tanpa mapping dari smartMapHeaders)
-  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol
+  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbRefundCol
   let hasProductNameColumn = false
   if (rows.length > 0) {
     for (const h of Object.keys(rows[0])) {
@@ -3870,12 +4061,15 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (!fbProductNameCol && (hl.includes('nama produk') || hl.includes('product name') || hl.includes('item name') || hl.includes('nama barang') || hl.includes('judul produk'))) { fbProductNameCol = h; hasProductNameColumn = true }
       if (!fbProductPriceCol && (hl.includes('harga asli produk') || hl.includes('harga produk') || hl.includes('product price'))) fbProductPriceCol = h
       if (!fbSettlementCol && (hl.includes('total penghasilan') || hl.includes('total income') || hl.includes('settlement amount') || hl.includes('dana diterima'))) fbSettlementCol = h
+      if (!fbRefundCol && (hl.includes('refund') || hl.includes('pengembalian dana') || hl.includes('retur dana') || hl.includes('refund amount'))) fbRefundCol = h
     }
   }
   // Terapkan fallback mapping jika mapping utama tidak tersedia
   if (!mapping.orderId && fbOrderIdCol) mapping.orderId = fbOrderIdCol
+  if (!mapping.productName && fbProductNameCol) mapping.productName = fbProductNameCol
   if (!mapping.productPrice && fbProductPriceCol) mapping.productPrice = fbProductPriceCol
   if (!mapping.settlementAmount && fbSettlementCol) mapping.settlementAmount = fbSettlementCol
+  if (!mapping.refund && fbRefundCol) mapping.refund = fbRefundCol
 
   // ============================================================================
   // Filter kolom yang boleh masuk ke deductionBreakdown pada jalur Shopee
@@ -3985,7 +4179,11 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     }
 
     // Deteksi retur: status mengandung kata "return", "refund", "retur", atau "pengembalian"
-    if (os === 'returned' || refund > 0 || isReturnStatus) {
+    // Catatan: refund > 0 DIAMBIL DARI kolom mapping, bukan sebagai indikator status pesanan.
+    // Pesanan dengan status Completed tapi memiliki refund parsial tetap dianggap Completed
+    // agar Omzet Kotor tetap mencerminkan nilai bruto produk sebelum potongan.
+    // Nilai refund akan dimasukkan ke deductionBreakdown (Pecahan Potongan) terpisah.
+    if (os === 'returned' || isReturnStatus) {
       // Harga Produk retur: coba berbagai kolom agar tidak Rp 0
       let returnProductPrice = 0
       if (rowTotalRevenue > 0) returnProductPrice = rowTotalRevenue
@@ -4137,7 +4335,9 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     }
 
     totalUnitsSuccess += sq; totalOrders += 1
-    const pk = (fallbackPn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    const pk = hasProductNameColumn
+      ? (fallbackPn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+      : `${orderId || 'no-order'}_${ri}`
     if (!products[pk]) products[pk] = { id: pk, name: fallbackPn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
     const p = products[pk]
     p.orderId = orderId; p.orders += 1
@@ -4233,6 +4433,22 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       const cn = String(colName).toLowerCase()
       if (shopeeBlockedPatterns.some(kw => cn.includes(kw))) {
         usedColsSet.add(colName)
+      }
+    }
+
+    // === Pemetaan Pengembalian Dana ke Pecahan Potongan (Shopee) ===
+    // Kolom pengembalian dana pembeli dipetakan sebagai baris item tersendiri
+    // di dalam tabel "Pecahan Potongan per Kolom Asli Excel" dengan nilai yang
+    // mengurangi saldo, dan ikut dijumlahkan ke "Total Potongan Marketplace".
+    if (mapping.refund && row[mapping.refund] !== undefined) {
+      const refundVal = parseNumberUniversal(row[mapping.refund])
+      if (refundVal !== 0) {
+        const refundLabel = String(mapping.refund)
+        if (!deductionBreakdownMap['refund']) {
+          deductionBreakdownMap['refund'] = { label: refundLabel, amount: 0 }
+        }
+        deductionBreakdownMap['refund'].amount += Math.abs(refundVal)
+        usedColsSet.add(mapping.refund)
       }
     }
 
@@ -5091,6 +5307,15 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
   let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
   const usedColsSet = new Set()
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  // Fallback deteksi kolom Nama Produk untuk parser generik
+  let fbProductNameCol = null
+  if (rows.length > 0) {
+    for (const h of Object.keys(rows[0])) {
+      const hl = String(h).toLowerCase()
+      if (!fbProductNameCol && (hl.includes('nama produk') || hl.includes('product name') || hl.includes('item name') || hl.includes('nama barang') || hl.includes('judul produk'))) { fbProductNameCol = h }
+    }
+  }
+  if (!mapping.productName && fbProductNameCol) mapping.productName = fbProductNameCol
   const orderProductCounts = {}
   let originalIndexCounter = 0
   for (const row of rows) {
@@ -5106,13 +5331,14 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
     if (os === 'cancelled') continue
     const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
     const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
+    const fallbackPn = pn || (orderId ? `Pesanan #${orderId}` : 'produk-tanpa-nama')
     const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
     const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
     let refund = 0
     if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
     if (os === 'returned' || refund > 0) {
       totalUnitsReturned += sq; totalRefundCosts += refund
-      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
+      if (orderId) returnedOrders.push({ orderId, productName: fallbackPn, sku, quantity: sq, refundAmount: refund, status: 'returned' })
       continue
     }
     let gr = 0
@@ -5166,7 +5392,7 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
         shippingDifferenceTotal += Math.abs(val)
         shippingDifferenceItems.push({
           orderId: orderId || '-',
-          product: pn || '-',
+          product: fallbackPn,
           sku: sku || '-',
           difference: Math.abs(val),
           shippingDiffSource: label,
@@ -5248,4 +5474,5 @@ module.exports = {
   getMarketplaceColumnNames,
   getMarketplaceNames
 };
+
 

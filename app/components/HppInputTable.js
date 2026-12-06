@@ -1,6 +1,6 @@
 'use client'
 import React, { useState, useEffect } from 'react'
-import { formatRupiah } from '../lib/analysis.cjs'
+import { formatRupiah, formatPercent } from '../lib/analysis.cjs'
 import { DollarSign, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
 
 /**
@@ -190,7 +190,7 @@ function HppInputTable({
                     const netPerUnit = Math.round(units > 0 ? p.settlementAmount / units : 0)
                     const deductionPerUnit = Math.round(units > 0 ? (p.grossRevenue - p.settlementAmount) / units : 0)
                     const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
-                    const marginPercent = p.settlementAmount > 0 ? (netProfitProduk / p.settlementAmount) * 100 : 0
+                    const marginPercent = oldPrice > 0 ? (netProfitProduk / oldPrice) * 100 : 0
                     let statusBaru, statusColor
                     if (netProfitProduk <= 0) {
                       statusBaru = 'Rugi'
@@ -229,7 +229,7 @@ function HppInputTable({
                                   <>
                                     {/* Baris 1: Nilai Per Unit */}
                                     <span className={`font-bold whitespace-nowrap ${netProfitProduk > 0 ? 'text-emerald-700' : netProfitProduk < 0 ? 'text-red-600' : 'text-amber-700'}`}>
-                                      {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : 'Rp 0 / pcs'}
+                                      {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs (${formatPercent(marginPercent)})` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs (${formatPercent(marginPercent)})` : `Rp 0 / pcs (${formatPercent(0)})`}
                                     </span><br />
                                     {/* Baris 2: Nilai Total Sesuai Unit Terjual */}
                                     <span className={`text-[10px] text-gray-600 whitespace-nowrap`}>
@@ -247,7 +247,15 @@ function HppInputTable({
                             ) : (
                               <>
                                 {hppValue > 0 ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-300 bg-slate-100 text-slate-600 text-xs font-semibold">Siap Dihitung</span>
+                                  <>
+                                    <span className={`font-bold whitespace-nowrap ${netProfitProduk <= 0 ? 'text-red-600' : marginPercent > 0 && marginPercent < 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                      Rp ••••••
+                                    </span><br />
+                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${statusColor}`}>
+                                      {statusBaru}
+                                    </span><br />
+                                    <span className="text-[10px] text-slate-600">Buka gemblock QRIS untuk melihat nominal detail</span>
+                                  </>
                                 ) : (
                                   <span className="text-[10px] text-gray-500 font-medium">Isi Modal HPP</span>
                                 )}
@@ -352,7 +360,7 @@ function HppInputTable({
 
               // Sama persis dengan ProfitLeakTable: netProfit = settlement - (hpp * units + totalPacking)
               const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
-              const marginPercent = p.settlementAmount > 0 ? (netProfitProduk / p.settlementAmount) * 100 : 0
+              const marginPercent = oldPrice > 0 ? (netProfitProduk / oldPrice) * 100 : 0
 
               // Sama status logic dengan ProfitLeakTable
               let statusBaru, statusColor
@@ -421,7 +429,7 @@ function HppInputTable({
                             <>
                               {/* Baris 1: Nilai Per Unit */}
                               <span className={`font-bold whitespace-nowrap ${netProfitProduk > 0 ? 'text-emerald-700' : netProfitProduk < 0 ? 'text-red-600' : 'text-amber-700'}`}>
-                                {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs` : 'Rp 0 / pcs'}
+                                {netProfitProduk > 0 ? `Laba: +${formatRupiah(Math.abs(netProfitProduk / units))} / pcs (${formatPercent(marginPercent)})` : netProfitProduk < 0 ? `Rugi: -${formatRupiah(Math.abs(netProfitProduk / units))} / pcs (${formatPercent(marginPercent)})` : `Rp 0 / pcs (${formatPercent(0)})`}
                               </span><br />
                               {/* Baris 2: Nilai Total Sesuai Unit Terjual */}
                               <span className={`text-[10px] text-gray-600 whitespace-nowrap`}>
@@ -442,9 +450,15 @@ function HppInputTable({
                         <>
                           {/* Belum bayar: tampilkan lencana netral, tanpa angka rupiah dan tanpa status Sehat/Rugi */}
                           {hppValue > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-300 bg-slate-100 text-slate-600 text-xs font-semibold">
-                              Siap Dihitung
-                            </span>
+<>
+                              <span className={`font-bold whitespace-nowrap ${netProfitProduk <= 0 ? 'text-red-600' : marginPercent > 0 && marginPercent < 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                Rp ••••••
+                              </span><br />
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${statusColor}`}>
+                                {statusBaru}
+                              </span><br />
+                              <span className="text-[10px] text-slate-600">Buka gemblock QRIS untuk melihat nominal detail</span>
+                            </>
                           ) : (
                             <span className="text-[10px] text-gray-500 font-medium">
                               Isi Modal HPP
@@ -475,43 +489,53 @@ function HppInputTable({
             <span className="text-xs text-red-600">{returnedOrders.length} pesanan retur</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm table-fixed">
               <thead className="bg-red-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase">No. Pesanan</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase">Jenis Barang (Nama & SKU)</th>
-                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase">Jumlah (Pcs)</th>
-                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase">Harga Produk (Rp)</th>
-                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase">Nominal Refund (Rp)</th>
-                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase">Biaya Hangus Admin/Ongkir (Rp)</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '30%' }}>Nama Produk (SKU)</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '15%' }}>No. Pesanan</th>
+                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase" style={{ width: '12%' }}>Jumlah (Pcs)</th>
+                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase" style={{ width: '18%' }}>Harga Produk (Rp)</th>
+                  <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase" style={{ width: '25%' }}>Potongan Saldo / Ongkir Hangus (Rp)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-red-100">
-                {returnedOrders.map((r) => (
-                  <tr key={`${r.orderId}-${r.productName}-${r.sku}`} className="bg-white/50">
-                    <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium">{r.orderId}</td>
-                    <td className="px-6 py-3 text-left text-xs text-gray-700 truncate max-w-[200px]">
-                      {r.productName}{r.sku && r.sku !== '-' ? ` (${r.sku})` : ''}
-                    </td>
-                    <td className="px-6 py-3 text-right text-xs text-gray-700">{Number(r.quantity || r.qty || 1)}</td>
-                    <td className="px-6 py-3 text-right text-xs text-gray-700">{formatRupiah(r.productPrice)}</td>
-                    <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">-{formatRupiah(Math.abs(r.refundAmount || 0))}</td>
-                    <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">-{formatRupiah(Number(r.returnCost || r.lostFeeAmount || 0))}</td>
-                  </tr>
-                ))}
+                {returnedOrders.map((r) => {
+                  // Ambil nilai potongan aktual tunggal per pesanan retur.
+                  // Jangan jumlahkan refundAmount + returnCost/lostFeeAmount karena
+                  // keduanya bisa merujuk pada nilai yang sama (biaya hangus ongkir
+                  // = nominal refund), sehingga total akan 2× lipat.
+                  const totalDeduction = Math.max(
+                    Number(r.refundAmount || 0),
+                    Number(r.returnCost || r.lostFeeAmount || 0)
+                  )
+                  return (
+                    <tr key={`${r.orderId}-${r.productName}-${r.sku}`} className="bg-white/50">
+                      <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium truncate max-w-[200px]">
+                        {r.productName}{r.sku && r.sku !== '-' ? ` (${r.sku})` : ''}
+                      </td>
+                      <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium">{r.orderId}</td>
+                      <td className="px-6 py-3 text-right text-xs text-gray-700">{Number(r.quantity || r.qty || 1)}</td>
+                      <td className="px-6 py-3 text-right text-xs text-gray-700">{formatRupiah(r.productPrice)}</td>
+                      <td className="px-6 py-3 text-right text-xs text-red-600 font-semibold">
+                        {totalDeduction > 0 ? `-${formatRupiah(Math.abs(totalDeduction))}` : 'Rp 0'}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
               <tfoot className="bg-red-100">
                 <tr>
-                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={2}>Total Retur</td>
-                  <td className="px-6 py-3 text-right text-xs font-semibold text-gray-700">
-                    {returnedOrders.reduce((acc, r) => acc + Number(r.quantity || r.qty || 1), 0)}
-                  </td>
-                  <td className="px-6 py-3 text-right text-xs text-gray-500"></td>
-                  <td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
-                    -{formatRupiah(Math.abs(returnedOrders.reduce((acc, r) => acc + (r.refundAmount || 0), 0)))}
-                  </td>
-                  <td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
-                    -{formatRupiah(returnedOrders.reduce((acc, r) => acc + Number(r.returnCost || r.lostFeeAmount || 0), 0))}
+                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={4}>Total Retur</td><td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
+                    -{formatRupiah(
+                      returnedOrders.reduce(
+                        (acc, r) => acc + Math.max(
+                          Number(r.refundAmount || 0),
+                          Number(r.returnCost || r.lostFeeAmount || 0)
+                        ),
+                        0
+                      )
+                    )}
                   </td>
                 </tr>
               </tfoot>

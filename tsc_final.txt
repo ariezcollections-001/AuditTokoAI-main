@@ -1,0 +1,72 @@
+app/components/ResultsSection.js(905,94): error TS1109: Expression expected.
+app/components/ResultsSection.js(905,96): error TS1005: ')' expected.
+app/components/ResultsSection.js(905,152): error TS1005: ']' expected.
+app/components/ResultsSection.js(905,160): error TS1005: ',' expected.
+app/components/ResultsSection.js(905,171): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(905,172): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(905,173): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(905,185): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(906,58): error TS1005: ']' expected.
+app/components/ResultsSection.js(906,66): error TS1005: ',' expected.
+app/components/ResultsSection.js(906,77): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(906,81): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(906,87): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(912,52): error TS1005: ']' expected.
+app/components/ResultsSection.js(912,60): error TS1005: ',' expected.
+app/components/ResultsSection.js(912,71): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(912,75): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(912,81): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(912,103): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(913,13): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(934,115): error TS1109: Expression expected.
+app/components/ResultsSection.js(934,184): error TS1005: ',' expected.
+app/components/ResultsSection.js(934,201): error TS1005: ',' expected.
+app/components/ResultsSection.js(934,214): error TS1005: ',' expected.
+app/components/ResultsSection.js(934,237): error TS1109: Expression expected.
+app/components/ResultsSection.js(934,249): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(935,77): error TS1005: ',' expected.
+app/components/ResultsSection.js(935,94): error TS1005: ',' expected.
+app/components/ResultsSection.js(935,107): error TS1005: ',' expected.
+app/components/ResultsSection.js(935,131): error TS1161: Unterminated regular expression literal.
+app/components/ResultsSection.js(935,138): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(941,60): error TS1005: ',' expected.
+app/components/ResultsSection.js(941,77): error TS1005: ',' expected.
+app/components/ResultsSection.js(941,90): error TS1005: ',' expected.
+app/components/ResultsSection.js(941,114): error TS1161: Unterminated regular expression literal.
+app/components/ResultsSection.js(941,121): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(941,143): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(942,57): error TS1005: ',' expected.
+app/components/ResultsSection.js(942,74): error TS1005: ',' expected.
+app/components/ResultsSection.js(942,87): error TS1005: ',' expected.
+app/components/ResultsSection.js(942,121): error TS1206: Decorators are not valid here.
+app/components/ResultsSection.js(942,126): error TS1109: Expression expected.
+app/components/ResultsSection.js(942,127): error TS1005: '}' expected.
+app/components/ResultsSection.js(942,145): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(951,25): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(960,121): error TS1109: Expression expected.
+app/components/ResultsSection.js(960,190): error TS1005: ',' expected.
+app/components/ResultsSection.js(960,207): error TS1005: ',' expected.
+app/components/ResultsSection.js(960,220): error TS1005: ',' expected.
+app/components/ResultsSection.js(960,243): error TS1109: Expression expected.
+app/components/ResultsSection.js(960,255): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(962,62): error TS1005: ',' expected.
+app/components/ResultsSection.js(962,79): error TS1005: ',' expected.
+app/components/ResultsSection.js(962,92): error TS1005: ',' expected.
+app/components/ResultsSection.js(962,116): error TS1161: Unterminated regular expression literal.
+app/components/ResultsSection.js(962,123): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(968,66): error TS1005: ',' expected.
+app/components/ResultsSection.js(968,83): error TS1005: ',' expected.
+app/components/ResultsSection.js(968,96): error TS1005: ',' expected.
+app/components/ResultsSection.js(968,120): error TS1161: Unterminated regular expression literal.
+app/components/ResultsSection.js(968,127): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(968,149): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(969,93): error TS1005: ',' expected.
+app/components/ResultsSection.js(969,110): error TS1005: ',' expected.
+app/components/ResultsSection.js(969,123): error TS1005: ',' expected.
+app/components/ResultsSection.js(969,147): error TS1161: Unterminated regular expression literal.
+app/components/ResultsSection.js(969,154): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(970,26): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(976,14): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+app/components/ResultsSection.js(998,150): error TS1109: Expression expected.
+app/components/ResultsSection.js(998,183): error TS1382: Unexpected token. Did you mean `{'>'}` or `&gt;`?
+app/components/ResultsSection.js(1008,23): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
