@@ -79,7 +79,11 @@ const ALIASES = {}
 
 function _add(key, list) {
   if (!ALIASES[key]) ALIASES[key] = []
-  for (const a of list) if (!ALIASES[key].includes(a)) ALIASES[key].push(a)
+  for (const a of list) {
+    const na = String(a).toLowerCase().replace(/\s+/g, ' ').trim()
+    const alreadyExists = ALIASES[key].some(x => String(x).toLowerCase().replace(/\s+/g, ' ').trim() === na)
+    if (!alreadyExists) ALIASES[key].push(a)
+  }
 }
 
 // --- orderId (No. Pesanan / Transaksi) ---
@@ -95,10 +99,18 @@ _add('orderId', [
   'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia',
   'order id lazada', 'order id bukalapak', 'invoice no', 'order reference', 'referensi pesanan',
   'id tagihan', 'nomor tagihan', 'total harga', 'harga total', 'grand total', 'total bayar',
+  // Alias TikTok Shop (Order / Adjustment ID) - variasi tambahan
+  'order / adjustment id', 'id pesanan/penyesuaian',
   // Alias Blibli (Nomor Pesanan / Paket)
   'nomor pesanan blibli', 'no. paket', 'package no', 'no paket', 'merchant code',
   // Alias Zalora (Order Number / No)
-  'order number zalora', 'order no zalora'
+  'order number zalora', 'order no zalora',
+  // Alias Lazada (Order ID)
+  'order id lazada', 'order number lazada', 'order no lazada',
+  // Alias Shopee (Order ID)
+  'order id shopee', 'no. pesanan shopee', 'nomor pesanan shopee',
+  // Alias Tokopedia (Order ID)
+  'order id tokopedia', 'no. invoice tokopedia', 'nomor invoice tokopedia',
 ])
 
 // --- status (Status Pesanan / Order Status) ---
@@ -155,7 +167,17 @@ _add('productName', [
   // Alias Blibli (Nama Produk)
   'nama produk blibli', 'nama produk', 'product name', 'item name',
   // Alias Zalora (Item Name / Product Name)
-  'item name zalora'
+  'item name zalora',
+  // Alias TikTok Shop (Nama Produk & SKU Name untuk Auto-Merge)
+  'sku name', 'sku penjual',
+  // Alias Lazada (Nama Produk)
+  'item name lazada', 'product name lazada', 'nama barang lazada',
+  // Alias Shopee (Nama Produk)
+  'nama barang shopee', 'produk shopee', 'item shopee',
+  // Alias Tokopedia (Nama Produk)
+  'nama barang tokopedia', 'produk tokopedia', 'item tokopedia',
+  // Alias Blibli (Nama Produk)
+  'nama barang blibli', 'produk blibli', 'item blibli',
 ])
 
 // --- quantity (Kuantitas / Jumlah Terjual) ---
@@ -166,6 +188,8 @@ _add('quantity', [
   'jumlah barang', 'jumlah produk', 'jumlah item', 'total unit', 'total qty',
   'pcs', 'jumlah pcs', 'jumlah unit', 'pcs terjual', 'jumlah order',
   'jumlah pembelian', 'qty order', 'terjual',
+  // Alias TikTok Shop (Kuantitas)
+  'item quantity', 'sku quantity',
   // Alias Blibli (Jumlah / Qty)
   'jumlah blibli', 'qty blibli', 'jumlah', 'qty', 'quantity', 'kuantitas',
   // Alias Zalora (Quantity / Qty)
@@ -188,6 +212,8 @@ _add('productPrice', [
   'harga jual barang', 'harga bayar', 'harga pembeli', 'harga penjualan',
   'harga jual satuan produk', 'harga produkn', 'harga asli', 'total harga barang',
   'total harga jual', 'total belanja',
+  // Alias TikTok Shop (Omzet Kotor / Gross Sales)
+  'total pendapatan', 'sku subtotal before discount', 'sku unit original price', 'harga asli satuan sku',
   // Alias Blibli (Harga Jual / Gross Sales / Total Harga Jual / Harga Satuan)
   'harga jual blibli', 'gross sales blibli', 'total harga jual blibli',
   'harga satuan', 'harga satuan (rp)', 'unit price', 'item price',
@@ -218,7 +244,25 @@ _add('settlementAmount', [
   'dana diterima blibli', 'net settlement blibli', 'total diterima blibli',
   'total dana diterima / settlement', 'total dana diterima', 'settlement amount', 'total settlement', 'net payout', 'pendapatan bersih',
   // Alias Zalora (Payout Amount / Net Payout / Settlement Amount)
-  'payout amount zalora', 'net payout zalora', 'settlement amount zalora'
+  'payout amount zalora', 'net payout zalora', 'settlement amount zalora',
+  // Alias TikTok Shop (Dana Bersih Cair)
+  'jumlah cair',
+  // Alias Lazada (Dana Cair / Settlement)
+  'payout amount lazada', 'settlement amount lazada', 'total income lazada',
+  // Alias Shopee (Dana Cair / Settlement)
+  'total penghasilan shopee', 'total income shopee', 'settlement amount shopee',
+  // Alias Tokopedia (Dana Cair / Settlement)
+  'total pendapatan tokopedia', 'total income tokopedia', 'settlement amount tokopedia',
+  // Alias Blibli (Dana Cair / Settlement)
+  'total dana diterima blibli', 'settlement amount blibli',
+])
+
+// --- orderDate (Tanggal / Waktu Pesanan) ---
+_add('orderDate', [
+  'tanggal', 'date', 'waktu', 'time', 'order created time', 'waktu pesanan dibuat',
+  'order settled time', 'waktu penyelesaian', 'statement date', 'tanggal laporan',
+  'paid time', 'tanggal pembayaran', 'waktu pembayaran', 'order creation date',
+  'order complete time', 'release time'
 ])
 
 // --- shippingBuyer (Ongkir dibayar pembeli) ---
@@ -229,7 +273,9 @@ _add('shippingBuyer', [
   // Alias bahasa Indonesia TikTok Shop (Customer Shipping Fee)
   'biaya pengiriman pembeli',
   // Alias TikTok Shop (Customer Shipping Fee)
-  'customer shipping fee'
+  'customer shipping fee',
+  // Alias TikTok Shop (Buyer Paid Shipping Fee / Shipping Fee Subsidy)
+  'buyer paid shipping fee', 'shipping fee subsidy', 'subsidi ongkir'
 ])
 
 // --- shippingActual (Ongkir aktual / ditanggung penjual) ---
@@ -272,7 +318,9 @@ _add('shippingDeduction', [
   // Alias bahasa Inggris TikTok Shop (Potongan Ongkir)
   'shipping fee deduction',
   // Alias TikTok Shop (Platform / Seller Shipping Fee Discount)
-  'platform shipping fee discount', 'seller shipping fee discount'
+  'platform shipping fee discount', 'seller shipping fee discount',
+  // Alias TikTok Shop (Adjustment Amount / Jumlah Penyesuaian)
+  'adjustment amount', 'jumlah penyesuaian'
 ])
 
 // --- returnShippingFee (Biaya Retur / Pengiriman Retur) ---
@@ -281,25 +329,42 @@ _add('returnShippingFee', [
   'ongkos kirim retur', 'shipping return fee', 'return shipment fee',
   // Alias bahasa Indonesia TikTok Shop (Return Shipping Fee)
   'biaya pengiriman pengembalian',
+  // Alias TikTok Shop (Ongkir Pengembalian)
+  'ongkir pengembalian'
+])
+
+// --- logisticsAdjustment (Logistics Adjustment / Penyesuaian Logistik) ---
+_add('logisticsAdjustment', [
+  'logistics adjustment', 'penyesuaian logistik',
+  'adjustment logistics', 'penyesuaian pengiriman'
 ])
 
 // --- refundAmount (Nominal Refund / Pengembalian) ---
 _add('refundAmount', [
   'refund subtotal after seller discounts', 'refund subtotal before seller discounts',
   'refund amount', 'jumlah refund', 'nominal refund', 'pengembalian dana',
-  'total refund', 'biaya pengembalian'
+  'total refund', 'biaya pengembalian',
+  // Alias TikTok Shop (Pengembalian Dana)
+  'customer refund', 'pengembalian dana pembeli', 'order refund', 'return refund',
 ])
 
 // === TikTok Shop fee columns (komponen potongan biaya deductionBreakdown) ===
 _add('tiktokCommissionFee', [
   'tiktok shop commission fee', 'commission fee tiktok shop', 'platform commission tiktok',
-  'biaya komisi tiktok shop', 'komisi tiktok shop', 'tiktok commission fee'
+  'biaya komisi tiktok shop', 'komisi tiktok shop', 'tiktok commission fee',
+  // Alias TikTok Shop (Platform Commission Fee)
+  'platform commission fee', 'biaya komisi platform', 'commission fee', 'biaya komisi'
 ])
 _add('tiktokPaymentFee', [
-  'payment fee', 'biaya pembayaran tiktok', 'payment fee tiktok', 'biaya pembayaran'
+  'payment fee', 'biaya pembayaran tiktok', 'payment fee tiktok', 'biaya pembayaran',
+  // Alias TikTok Shop (Transaction Fee / Service Fee / Order Processing Fee)
+  'transaction fee', 'biaya transaksi', 'service fee', 'biaya layanan',
+  'order processing fee', 'biaya pemrosesan pesanan'
 ])
 _add('tiktokAffiliateCommission', [
-  'affiliate commission', 'komisi afiliasi tiktok', 'affiliate commission tiktok'
+  'affiliate commission', 'komisi afiliasi tiktok', 'affiliate commission tiktok',
+  // Alias TikTok Shop (Komisi Afiliasi)
+  'komisi afiliasi'
 ])
 _add('tiktokAffiliatePartnerCommission', [
   'affiliate partner commission', 'komisi mitra afiliasi tiktok', 'affiliate partner commission tiktok'

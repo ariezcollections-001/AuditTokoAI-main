@@ -183,8 +183,15 @@ export default function UploadSection({
       t.includes('no resi') ||
       t.includes('no. pesanan') ||
       t.includes('no pesanan') ||
+      t.includes('order id') ||
+      t.includes('order number') ||
+      t.includes('order no') ||
       t.includes('nama produk') ||
-      t.includes('sku')
+      t.includes('product name') ||
+      t.includes('sku') ||
+      t.includes('seller sku') ||
+      t.includes('quantity') ||
+      t.includes('sku id')
     )
 
     if (hasSettlementKeywords && !hasOrderKeywords) return 'SETTLEMENT'
@@ -344,6 +351,39 @@ export default function UploadSection({
         headers = parsed.headers
         records = parsed.records
 
+        // === Tangani baris deskripsi kolom (TikTok Shop All Orders) ===
+        // Beberapa file ekspor TikTok Shop memiliki baris ke-2 yang berisi teks
+        // deskripsi kolom (bukan data transaksi). Jika baris tersebut masuk ke
+        // records, ia akan dianggap sebagai satu "pesanan" palsu dan dapat
+        // mengganggu deteksi serta pembangunan orderProductMap.
+        // Hapus baris yang nilainya pada kolom pertama terlihat sebagai deskripsi
+        // panjang (bukan ID pesanan atau angka).
+        if (records && records.length > 0) {
+          const firstCol = headers[0] || ''
+          const beforeLen = records.length
+          records = records.filter((row) => {
+            const val = String(row[firstCol] || '').trim()
+            if (!val) return false
+            // Jika nilai kolom pertama lebih dari 40 karakter dan mengandung spasi,
+            // kemungkinan besar ini teks deskripsi bukan ID pesanan.
+            if (val.length > 40 && /\s/.test(val)) return false
+            // Jika nilai kolom pertama mirip deskripsi (mengandung kata deskriptif)
+            const descKeywords = ['description', 'keterangan', 'penjelasan', 'informasi', 'detail', 'column']
+            const vLower = val.toLowerCase()
+            if (descKeywords.some(kw => vLower.includes(kw)) && val.length > 15) return false
+            return true
+          })
+          if (records.length < beforeLen) {
+            console.log(`[TIKTOK DESC FILTER] ${file.name}: removed ${beforeLen - records.length} description row(s), remaining ${records.length}`)
+          }
+        }
+
+        // Fallback: jika records kosong tapi adjustmentRows ada, berarti sheet Order Details
+        // tidak terdeteksi sebagai transaksi utama. Gunakan adjustmentRows sebagai catatan.
+        if ((!records || records.length === 0) && parsed.adjustmentRows && parsed.adjustmentRows.length > 0) {
+          console.warn(`[TIKTOK WARN] ${file.name}: records kosong, adjustmentRows=${parsed.adjustmentRows.length}. Sheet Order Details mungkin terlewat oleh findHeaderRow.`)
+        }
+
         if (!headers || headers.length === 0) {
           setError(NON_EXCEL_WARNING_MESSAGE)
           continue
@@ -377,6 +417,28 @@ export default function UploadSection({
           effectiveMarketplace = 'shopee'
         }
 
+        // === Deteksi TikTok Shop ORDER (All Orders) ===
+        // File pesanan TikTok Shop (TikTokShop_All_Orders) memiliki header:
+        // Order ID, Product Name, Variation, Seller SKU, Quantity, dan 52 kolom lainnya.
+        // detectMarketplace hanya mencakup kolom settlement TikTok, bukan kolom order,
+        // sehingga file ini sering deteksi 'generic'. Tambahkan deteksi lintas marketplace
+        // berdasarkan pola header order TikTok Shop yang umum.
+        if (effectiveMarketplace === 'auto' || effectiveMarketplace === 'generic') {
+          const tiktokOrderHeaderPatterns = [
+            'order id', 'order number', 'order sn',
+            'product name', 'item name', 'product title',
+            'seller sku', 'sku',
+            'quantity', 'qty', 'item quantity', 'sku quantity'
+          ]
+          const tiktokOrderHits = headerTexts.filter(ht =>
+            tiktokOrderHeaderPatterns.some(p => ht.includes(p) || p.includes(ht))
+          ).length
+          // Jika minimal 4 pola header order TikTok cocok, deteksi sebagai tiktok ORDER
+          if (tiktokOrderHits >= 4) {
+            effectiveMarketplace = 'tiktok'
+          }
+        }
+
         const { mapping, requiredColumnConfidence } = smartMapHeaders(headers, effectiveMarketplace)
 
         results.push({
@@ -388,6 +450,7 @@ export default function UploadSection({
           mapping,
           marketplace: effectiveMarketplace,
           requiredColumnConfidence,
+          adjustmentRows: parsed.adjustmentRows || []
         })
       } catch (err) {
         setError(err.message || NON_EXCEL_WARNING_MESSAGE)
@@ -402,7 +465,7 @@ export default function UploadSection({
     // Setelah semua file diunggah, cari file SETTLEMENT utama untuk diproses
     const settlementFile = results.find((f) => f.role === 'SETTLEMENT')
     if (settlementFile) {
-      const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence } = settlementFile
+      const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence, adjustmentRows } = settlementFile
       await onFileProcessed(
         records,
         mapping,
@@ -410,7 +473,8 @@ export default function UploadSection({
         name,
         requiredColumnConfidence,
         mp,
-        results // pass semua file untuk auto-merge
+        results, // pass semua file untuk auto-merge
+        adjustmentRows // pass adjustment rows dari sheet Adjustment (multi-sheet TikTok)
       )
     } else if (results.length > 0) {
       // Tidak ada file SETTLEMENT (Income). File ORDER atau UNKNOWN tidak bisa

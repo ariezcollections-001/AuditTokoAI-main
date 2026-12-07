@@ -28,6 +28,7 @@ import { DollarSign, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
  * @param {number} props.totalUnitsSuccess
  * @param {number} props.totalUnitsReturned
  * @param {Array<{ orderId: string | number, productName: string, sku: string | number, quantity: number, qty?: number | string, productPrice: number, refundAmount: number, returnCost: number, lostFeeAmount: number }>} props.returnedOrders
+ * @param {Record<string, string>} [props.orderNameLookup] - lookup orderId/SKU -> nama produk asli dari file All Orders
  * @param {boolean} props.isPaid
  */
 function HppInputTable({
@@ -44,8 +45,23 @@ function HppInputTable({
   totalUnitsSuccess = 0,
   totalUnitsReturned = 0,
   returnedOrders = [],
+  orderNameLookup = {},
   isPaid = false,
 }) {
+
+  // Resolve nama produk: prioritas nama asli dari orderNameLookup (bangun dari
+  // shippingDifferenceItems/returnedOrders/claims yang telah melalui
+  // fillProductFromOrderMap di page.js). Fallback ke p.name jika bukan "Pesanan #...".
+  const resolveProductName = (p) => {
+    if (!p) return 'Produk Tanpa Nama'
+    const name = String(p.name || '').trim()
+    if (!name.startsWith('Pesanan #')) return name || 'Produk Tanpa Nama'
+    const oid = String(p.orderId || '').trim()
+    const sku = String(p.sku || '').trim()
+    if (oid && orderNameLookup[`oid:${oid}`]) return orderNameLookup[`oid:${oid}`]
+    if (sku && sku !== '-' && orderNameLookup[`sku:${sku}`]) return orderNameLookup[`sku:${sku}`]
+    return name || 'Produk Tanpa Nama'
+  }
 
   const [isZoomed, setIsZoomed] = useState(false)
 
@@ -205,7 +221,7 @@ function HppInputTable({
                     const rowBadge = statusBaru === 'Rugi' ? 'bg-red-50' : statusBaru === 'Margin Tipis' ? 'bg-amber-50' : 'bg-emerald-50'
                     return (
                       <tr key={p.id} className={`${rowBadge} hover:bg-slate-50/50 transition shadow-sm shadow-hover`}>
-                        <td className="px-6 py-3"><div className="font-medium text-slate-900">{p.name}</div></td>
+                        <td className="px-6 py-3"><div className="font-medium text-slate-900">{resolveProductName(p)}</div></td>
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">{p.unitsSold}</td>
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">
                           <div className="text-right leading-tight">
@@ -380,7 +396,7 @@ function HppInputTable({
                 <tr key={p.id} className={`${rowBadge} hover:bg-slate-50/50 transition shadow-sm shadow-hover`}>
                   {/* Kolom 1: Produk */}
                   <td className="px-6 py-4">
-                    <div className="font-medium text-slate-900">{p.name}</div>
+                    <div className="font-medium text-slate-900">{resolveProductName(p)}</div>
                   </td>
                   {/* Kolom 2: Terjual */}
                   <td className="px-6 py-4 text-right text-slate-600 font-medium">

@@ -476,7 +476,8 @@ export default function Home() {
       fileName,
       requiredColumnConfidence = {},
       effectiveMarketplace = 'auto',
-      allUploadedFiles = []
+      allUploadedFiles = [],
+      adjustmentRows = []
     ) => {
       justProcessedRef.current = true
       // ============================================================================
@@ -542,31 +543,293 @@ export default function Home() {
       }, 280)
 
       try {
-        setFileData({ fileName, headers, records, mapping })
+        setFileData({ fileName, headers, records, mapping, adjustmentRows: adjustmentRows || [] })
         setDetectedFormat(marketplace === 'auto' ? 'Terdeteksi Otomatis' : marketplace)
-        const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost)
+        console.log(`[TIKTOK DEBUG] page.js handleFileProcessed: marketplace=${marketplace}, records=${records?.length || 0}, headers=${headers?.length || 0}, adjustmentRows=${adjustmentRows?.length || 0}, mapping.orderId=${mapping?.orderId}, mapping.productName=${mapping?.productName}, mapping.settlementAmount=${mapping?.settlementAmount}`)
+        const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost, adjustmentRows)
+        console.log(`[TIKTOK DEBUG] page.js dispatchParseReport result: products=${result.products?.length || 0}, totalGross=${result.summary?.totalGross || 0}, totalSettlement=${result.summary?.settlementAmount || 0}, deductionBreakdown=${JSON.stringify(result.summary?.deductionBreakdown || [])}`)
 
         // === Auto-Merge: SETTLEMENT + ORDER (multi-file) ===
         // Jika ada file ORDER di alongside SETTLEMENT, ambil data produk (Nama Produk, SKU, Qty)
         // dari file ORDER dan gabungkan ke hasil SETTLEMENT berdasarkan Order ID.
         // Produk dengan SKU yang sama digabungkan per SKU (bukan per nomor pesanan).
         if (allUploadedFiles && allUploadedFiles.length > 1) {
-          const orderFiles = allUploadedFiles.filter((f) => f.role === 'ORDER')
+          const orderFiles = allUploadedFiles.filter((f) => {
+            if (f.role !== 'ORDER') return false
+            // Anti-hardcode safeguard: pastikan file yang digunakan untuk
+            // membangun orderProductMap adalah file ORDER asli (All Orders),
+            // bukan file Settlement yang salah terklasifikasi sebagai ORDER.
+            // File Settlement biasanya mengandung kolom total omzet/dana cair
+            // yang tidak boleh mencemari orderProductMap (Nama Produk & SKU
+            // harus diambil dari file All Orders, bukan Settlement).
+            const hTexts = (f.headers || []).map(h => String(h || '').toLowerCase())
+            const isSettlementLike = hTexts.some(t =>
+              t.includes('total income') ||
+              t.includes('total settlement') ||
+              t.includes('total penjualan') ||
+              t.includes('dana cair') ||
+              t.includes('payout') ||
+              t.includes('total penghasilan')
+            )
+            return !isSettlementLike
+          })
           const settlementFiles = allUploadedFiles.filter((f) => f.role === 'SETTLEMENT')
 
           console.log('[DEBUG MERGE] allUploadedFiles:', allUploadedFiles.length, '| Settlement files:', settlementFiles.length, '| Order files:', orderFiles.length)
           console.log('[DEBUG MERGE] Order file names:', orderFiles.map(f => f.name))
 
-          const normalizeOrderId = (id) => String(id || '').replace(/[#\s"\'-]/g, '').toUpperCase()
+          // Deklarasi orderProductMap di scope luar agar accessible oleh findOrderItemsFuzzy
+          let orderProductMap = {}
+
+          // Ekstrak suffix Order ID (10 digit terakhir) untuk matching lintas marketplace
+          const extractOrderIdSuffix = (id) => {
+            const n = normalizeOrderId(id)
+            return n.length >= 10 ? n.slice(-10) : n
+          }
+
+          // Parse tanggal dari berbagai format (DD/MM/YYYY HH:mm:ss atau YYYY-MM-DD HH:mm:ss)
+          const parseOrderDate = (dateStr) => {
+            if (!dateStr) return null
+            // Handle Date objects dari Excel
+            if (dateStr instanceof Date) {
+              return dateStr
+            }
+            const s = String(dateStr).trim()
+            // Format DD/MM/YYYY HH:mm:ss
+            const m1 = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/)
+            if (m1) return new Date(`${m1[3]}-${m1[2]}-${m1[1]}T${m1[4]}:${m1[5]}:${m1[6]}`)
+            // Format YYYY-MM-DD HH:mm:ss
+            const m2 = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/)
+            if (m2) return new Date(`${m2[1]}-${m2[2]}-${m2[3]}T${m2[4]}:${m2[5]}:${m2[6]}`)
+            return null
+          }
+
+          // Fuzzy match: coba cocokkan berdasarkan Order ID, tanggal, jumlah, SKU + Nama Produk
+          const findOrderItemsFuzzy = (normOrderId, sku, productName, orderCreatedTime, settlementAmount) => {
+            // 1. Coba exact match Order ID
+            if (orderProductMap[normOrderId]) return { items: orderProductMap[normOrderId], key: normOrderId, score: 100 }
+
+            // 2. Coba suffix match Order ID (10 digit terakhir)
+            const suffix = extractOrderIdSuffix(normOrderId)
+            for (const [key, items] of Object.entries(orderProductMap)) {
+              if (extractOrderIdSuffix(key) === suffix) return { items, key, score: 90 }
+            }
+
+            // 3. Coba substring match Order ID
+            if (normOrderId) {
+              for (const [key, items] of Object.entries(orderProductMap)) {
+                if (key && (key.includes(normOrderId) || normOrderId.includes(key))) return { items, key, score: 80 }
+              }
+            }
+
+            // 4. Coba match berdasarkan tanggal sama hari + jumlah (pendekatan Shopee)
+            //    Order ID di Settlement dan All Orders TikTok Shop adalah sistem yang berbeda,
+            //    jadi pencocokan utama berdasarkan tanggal pembuatan + jumlah.
+            if (orderCreatedTime && settlementAmount) {
+              const orderDate = parseOrderDate(orderCreatedTime)
+              if (orderDate) {
+                const orderDateStr = orderDate.toISOString().split('T')[0] // YYYY-MM-DD
+                const amountNum = parseNumberUniversal(settlementAmount)
+                if (amountNum > 0) {
+                  let bestMatch = null
+                  let bestScore = 0
+                  for (const [key, items] of Object.entries(orderProductMap)) {
+                    for (const item of items) {
+                      let score = 0
+                      const itemDate = parseOrderDate(item.createdTime || item.orderCreatedTime || '')
+                      const itemAmount = parseNumberUniversal(item.orderAmount || item.settlementAmount || item.totalAmount || 0)
+
+                      // Tanggal cocok (hari yang sama)
+                      if (itemDate) {
+                        const itemDateStr = itemDate.toISOString().split('T')[0]
+                        if (itemDateStr === orderDateStr) score += 50 // Bonus besar untuk tanggal sama
+                      }
+
+                      // Jumlah cocok (selisih < 50%, karena Settlement Amount berbeda dari Order Amount)
+                      if (itemAmount > 0 && amountNum > 0) {
+                        const diff = Math.abs(amountNum - itemAmount) / Math.max(amountNum, itemAmount)
+                        if (diff < 0.50) score += 30
+                      }
+
+                      if (score > bestScore && score >= 50) {
+                        bestScore = score
+                        bestMatch = { items, key, score }
+                      }
+                    }
+                  }
+                  if (bestMatch) return bestMatch
+                }
+              }
+            }
+
+            // 5. Coba match berdasarkan tanggal saja (hari yang sama), tanpa memeriksa jumlah
+            if (orderCreatedTime) {
+              const orderDate = parseOrderDate(orderCreatedTime)
+              if (orderDate) {
+                const orderDateStr = orderDate.toISOString().split('T')[0]
+                for (const [key, items] of Object.entries(orderProductMap)) {
+                  for (const item of items) {
+                    const itemDate = parseOrderDate(item.createdTime || item.orderCreatedTime || '')
+                    if (itemDate) {
+                      const itemDateStr = itemDate.toISOString().split('T')[0]
+                      if (itemDateStr === orderDateStr) {
+                        return { items, key, score: 40 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // 6. Coba match berdasarkan SKU + Nama Produk
+            if (sku && sku !== '-' && productName) {
+              const skuLower = sku.toLowerCase()
+              const nameLower = productName.toLowerCase()
+              for (const [key, items] of Object.entries(orderProductMap)) {
+                for (const item of items) {
+                  if (item.sku && item.sku !== '-' && item.sku.toLowerCase() === skuLower &&
+                      item.name && item.name.toLowerCase() === nameLower) {
+                    return { items, key, score: 70 }
+                  }
+                }
+              }
+            }
+
+            // 7. Coba match berdasarkan SKU saja (untuk settlement tanpa orderId,
+            //    tapi dengan SKU yang sama di file All Orders)
+            if (sku && sku !== '-') {
+              const skuLower = sku.toLowerCase()
+              for (const [key, items] of Object.entries(orderProductMap)) {
+                for (const item of items) {
+                  if (item.sku && item.sku !== '-' && item.sku.toLowerCase() === skuLower) {
+                    return { items, key, score: 60 }
+                  }
+                }
+              }
+            }
+
+            // 8. Coba match berdasarkan tanggal + jumlah (untuk settlement tanpa
+            //    orderId dan tanpa SKU, tapi memiliki waktu pembuatan & nominal)
+            if (orderCreatedTime && settlementAmount > 0) {
+              const orderDate = parseOrderDate(orderCreatedTime)
+              if (orderDate) {
+                const orderDateStr = orderDate.toISOString().split('T')[0]
+                const amountNum = settlementAmount
+                let bestMatch = null
+                let bestScore = 0
+                for (const [key, items] of Object.entries(orderProductMap)) {
+                  for (const item of items) {
+                    let score = 0
+                    const itemDate = parseOrderDate(item.createdTime || item.orderCreatedTime || '')
+                    const itemAmount = parseNumberUniversal(item.orderAmount || item.settlementAmount || item.totalAmount || 0)
+                    if (itemDate) {
+                      const itemDateStr = itemDate.toISOString().split('T')[0]
+                      if (itemDateStr === orderDateStr) score += 50
+                    }
+                    if (itemAmount > 0 && amountNum > 0) {
+                      const diff = Math.abs(amountNum - itemAmount) / Math.max(amountNum, itemAmount)
+                      if (diff < 0.50) score += 30
+                    }
+                    if (score > bestScore && score >= 50) {
+                      bestScore = score
+                      bestMatch = { items, key, score }
+                    }
+                  }
+                }
+                if (bestMatch) return bestMatch
+              }
+            }
+
+            // 9. Coba match berdasarkan tanggal saja (hari yang sama) sebagai
+            //    pelindung terakhir untuk settlement tanpa ID, SKU, maupun jumlah
+            if (orderCreatedTime) {
+              const orderDate = parseOrderDate(orderCreatedTime)
+              if (orderDate) {
+                const orderDateStr = orderDate.toISOString().split('T')[0]
+                for (const [key, items] of Object.entries(orderProductMap)) {
+                  for (const item of items) {
+                    const itemDate = parseOrderDate(item.createdTime || item.orderCreatedTime || '')
+                    if (itemDate) {
+                      const itemDateStr = itemDate.toISOString().split('T')[0]
+                      if (itemDateStr === orderDateStr) {
+                        return { items, key, score: 30 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            return { items: [], key: null, score: 0 }
+          }
+
+          const normalizeOrderId = (id) => {
+            let s = String(id || '').trim()
+            // Handle scientific notation from Excel (e.g., 5.7689E+17 -> 576890123456789001)
+            const sciMatch = s.match(/^(\d+\.?\d*)E([+-]?\d+)$/i)
+            if (sciMatch) {
+              const [, mantissa, exp] = sciMatch
+              const [intPart, fracPart = ''] = mantissa.split('.')
+              let digits = intPart + fracPart
+              const e = parseInt(exp)
+              if (e >= 0) {
+                const neededZeros = e - fracPart.length
+                if (neededZeros > 0) digits += '0'.repeat(neededZeros)
+                digits = digits.replace('.', '')
+              } else {
+                digits = '0.' + '0'.repeat(-e - 1) + digits
+              }
+              s = digits
+            }
+            return s.replace(/[#\s"'-]/g, '').toUpperCase()
+          }
           const extractOrderIdFromName = (name) => {
             const m = String(name || '').match(/Pesanan\s*#?\s*([A-Za-z0-9]+)/i)
             return m ? m[1] : null
           }
 
           if (orderFiles.length > 0) {
-            const orderProductMap = {}
+            orderProductMap = {}
             let totalOrderRows = 0
             let totalUniqueOrderIds = 0
+
+            // === Kamus alias kolom lintas marketplace untuk orderProductMap ===
+            const ORDER_COLUMN_ALIASES = {
+              orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak'],
+              productName: ['product name', 'item name', 'product title', 'item title', 'nama produk', 'nama barang', 'nama item', 'judul produk', 'judul barang', 'goods name', 'merchandise name', 'produk', 'item', 'barang', 'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia', 'nama produk lazada', 'sku name', 'sku penjual'],
+              sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli'],
+              quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit'],
+              variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
+              orderDate: ['order created time', 'created time', 'order date', 'tanggal pesanan', 'waktu pesanan', 'tanggal', 'date', 'order settled time', 'order creation date'],
+              orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga']
+            }
+
+            const resolveColumn = (row, mapping, key, aliasList) => {
+              const mapped = mapping && mapping[key]
+              if (mapped && row[mapped] !== undefined && row[mapped] !== '') return row[mapped]
+              // Fallback: scan row keys secara langsung dengan alias (anti-hardcode nama kolom)
+              const lcAliases = aliasList.map(a => String(a).toLowerCase().trim())
+              // Generate candidate key variants dari setiap row key untuk menangani
+              // normalisasi header oleh parseExcelFile (spasi <-> underscore <-> case)
+              const normalizeKey = (k) => String(k || '').toLowerCase().trim()
+              const keyVariants = (k) => {
+                const low = normalizeKey(k)
+                const variants = new Set([low])
+                variants.add(low.replace(/_/g, ' '))   // order_id -> order id
+                variants.add(low.replace(/\s+/g, '_')) // order id -> order_id
+                variants.add(low.replace(/[^a-z0-9]/g, '')) // orderid
+                return variants
+              }
+              for (const [rk, rv] of Object.entries(row)) {
+                if (rv === undefined || rv === '') continue
+                const variants = keyVariants(rk)
+                // 1. exact match alias
+                if (lcAliases.some(a => variants.has(a))) return rv
+                // 2. substring match alias
+                if (lcAliases.some(a => [...variants].some(v => v.includes(a) || a.includes(v)))) return rv
+              }
+              return undefined
+            }
 
             for (const ofile of orderFiles) {
               const { records: orecords, mapping: omapping } = ofile
@@ -574,33 +837,100 @@ export default function Home() {
                 console.log('[DEBUG MERGE] ORDER file skipped: no records or mapping', { name: ofile.name, hasRecords: !!orecords, hasMapping: !!omapping })
                 continue
               }
-              const oidCol = omapping.orderId
-              const pnCol = omapping.productName
-              const skuCol = omapping.sku
-              const qtyCol = omapping.quantity
-              const variCol = omapping.variation
 
-              console.log('[DEBUG MERGE] ORDER file mapping:', { name: ofile.name, orderId: oidCol, productName: pnCol, sku: skuCol, quantity: qtyCol, records: orecords?.length })
+              console.log('[DEBUG MERGE] ORDER file mapping:', { name: ofile.name, orderId: omapping.orderId, productName: omapping.productName, sku: omapping.sku, quantity: omapping.quantity, records: orecords?.length })
+
+              // Debug: log 3 baris pertama untuk memverifikasi resolveColumn menemukan kolom TikTok
+              orecords.slice(0, 3).forEach((row, ri) => {
+                console.log(`[DEBUG MERGE] ORDER row[${ri}] ${ofile.name}:`, {
+                  orderId: resolveColumn(row, omapping, 'orderId', ORDER_COLUMN_ALIASES.orderId),
+                  productName: resolveColumn(row, omapping, 'productName', ORDER_COLUMN_ALIASES.productName),
+                  sku: resolveColumn(row, omapping, 'sku', ORDER_COLUMN_ALIASES.sku),
+                  rowKeys: Object.keys(row).slice(0, 8)
+                })
+              })
 
               for (const row of orecords) {
-                const oid = oidCol && row[oidCol] !== undefined ? String(row[oidCol]).trim() : ''
+                const oidRaw = resolveColumn(row, omapping, 'orderId', ORDER_COLUMN_ALIASES.orderId)
+                const oid = oidRaw !== undefined ? String(oidRaw).trim() : ''
                 if (!oid) continue
+                // Skip baris deskripsi kolom (TikTok All Orders baris ke-2):
+                // orderId yang terlihat seperti teks deskripsi (bukan ID pesanan asli)
+                const oidLower = oid.toLowerCase()
+                const descColKeywords = [
+                  'platform unique order id', 'unique order id', 'order id',
+                  'product title', 'product name', 'item name', 'goods name',
+                  'unique sku id', 'seller sku', 'sku id', 'sku',
+                  'quantity', 'item quantity', 'variation', 'variant',
+                  'order date', 'created time', 'order amount', 'total amount'
+                ]
+                const isDescCol = descColKeywords.some(kw => oidLower.includes(kw)) ||
+                  (oidLower.endsWith('.') && oid.length < 100)
+                if (isDescCol) {
+                  console.log(`[DEBUG MERGE] Skip desc-col row in ${ofile.name}: orderId="${oid}"`)
+                  continue
+                }
                 const normOid = normalizeOrderId(oid)
-                const pn = pnCol && row[pnCol] !== undefined ? String(row[pnCol]).trim() : ''
-                const sku = skuCol && row[skuCol] !== undefined ? String(row[skuCol]).trim() : ''
-                const vari = variCol && row[variCol] !== undefined ? String(row[variCol]).trim() : ''
-                const qty = qtyCol && row[qtyCol] !== undefined ? parseNumberUniversal(row[qtyCol]) || 1 : 1
+
+                const pnRaw = resolveColumn(row, omapping, 'productName', ORDER_COLUMN_ALIASES.productName)
+                const pn = pnRaw !== undefined ? String(pnRaw).trim() : ''
+
+                const skuRaw = resolveColumn(row, omapping, 'sku', ORDER_COLUMN_ALIASES.sku)
+                const sku = skuRaw !== undefined ? String(skuRaw).trim() : ''
+
+                const variRaw = resolveColumn(row, omapping, 'variation', ORDER_COLUMN_ALIASES.variation)
+                const vari = variRaw !== undefined ? String(variRaw).trim() : ''
+
+                const qtyRaw = resolveColumn(row, omapping, 'quantity', ORDER_COLUMN_ALIASES.quantity)
+                const qty = qtyRaw !== undefined ? parseNumberUniversal(qtyRaw) || 1 : 1
+
+                const createdTimeRaw = resolveColumn(row, omapping, 'orderDate', ORDER_COLUMN_ALIASES.orderDate)
+                const createdTime = createdTimeRaw !== undefined ? String(createdTimeRaw) : ''
+
+                const orderAmtRaw = resolveColumn(row, omapping, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount)
+                const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0
 
                 totalOrderRows++
                 if (!orderProductMap[normOid]) {
                   totalUniqueOrderIds++
                   orderProductMap[normOid] = []
                 }
-                orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '' })
+                orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '', createdTime: createdTime || '', orderAmount: orderAmount })
               }
             }
 
             console.log('[DEBUG MERGE] orderData rows:', totalOrderRows, '| unique order IDs:', totalUniqueOrderIds)
+
+            // Fallback: jika orderProductMap masih kosong (resolveColumn tidak ketemu kolom),
+            // coba bangun ulang dengan deteksi posisi kolom (kolom pertama = Order ID, dst.)
+            if (Object.keys(orderProductMap).length === 0) {
+              console.warn('[DEBUG MERGE] orderProductMap kosong, mencoba fallback deteksi posisi kolom...')
+              for (const ofile of orderFiles) {
+                const { records: orecords } = ofile
+                if (!orecords) continue
+                for (const row of orecords) {
+                  const keys = Object.keys(row)
+                  if (keys.length >= 1) {
+                    const oid = String(row[keys[0]] || '').trim()
+                    const pn = keys.length >= 2 ? String(row[keys[1]] || '').trim() : ''
+                    const sku = keys.length >= 3 ? String(row[keys[2]] || '').trim() : '-'
+                    if (oid && oid.toLowerCase() !== 'order id' && oid.toLowerCase() !== 'no. pesanan') {
+                      const normOid = normalizeOrderId(oid)
+                      if (!orderProductMap[normOid]) orderProductMap[normOid] = []
+                      orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty: 1, originalOrderId: oid, variation: '', createdTime: '', orderAmount: 0 })
+                    }
+                  }
+                }
+              }
+              console.log('[TIKTOK MERGE CHECK FALLBACK]', { orderMapKeys: Object.keys(orderProductMap), sampleItem: Object.values(orderProductMap)[0] || null })
+            }
+
+            // === VERIFIKASI TIKTOK MERGE (F12 Console) ===
+            console.log('[TIKTOK MERGE CHECK]', {
+              detectedFiles: orderFiles.map(f => ({ name: f.name, role: f.role, marketplace: f.marketplace, records: f.records?.length })),
+              orderMapKeys: Object.keys(orderProductMap),
+              sampleItem: Object.values(orderProductMap)[0] || null
+            })
 
             const mergedProducts = []
             let matchedCount = 0
@@ -614,18 +944,23 @@ export default function Home() {
                 if (extracted) orderId = extracted
               }
               const normOrderId = normalizeOrderId(orderId)
-              let orderItems = orderProductMap[normOrderId] || []
-
-              // Fallback: cari order ID yang mengandung atau dikandung oleh normOrderId
-              // untuk menangani format yang sedikit berbeda (prefix/suffix)
-              if (orderItems.length === 0 && normOrderId) {
-                for (const [key, items] of Object.entries(orderProductMap)) {
-                  if (key && (key.includes(normOrderId) || normOrderId.includes(key))) {
-                    orderItems = items
-                    break
-                  }
-                }
+              // Debug: log properti produk settlement sebelum fuzzy matching
+              if (matchedCount + unmatchedCount < 3) {
+                console.log(`[DEBUG MERGE] Product props:`, {
+                  orderId: p.orderId,
+                  name: p.name,
+                  sku: p.sku,
+                  orderCreatedTime: p.orderCreatedTime,
+                  settlementAmount: p.settlementAmount,
+                  grossRevenue: p.grossRevenue,
+                  uniqueOrders: p.uniqueOrders ? Array.from(p.uniqueOrders) : []
+                })
               }
+              // Gunakan fuzzy matching untuk mencari order item dari file All Orders
+              const pName = p.name || ''
+              const fuzzyResult = findOrderItemsFuzzy(normOrderId, p.sku || '', pName, p.orderCreatedTime, p.settlementAmount)
+              let orderItems = fuzzyResult.items
+              const matchedKey = fuzzyResult.key || normOrderId
 
               if (orderItems.length > 0) {
                 matchedCount++
@@ -642,7 +977,7 @@ export default function Home() {
                   )
                 }
                 if (matchedIdx !== -1) {
-                  consumedOrderItems.add(`${normOrderId}_${matchedIdx}`)
+                  consumedOrderItems.add(`${matchedKey}_${matchedIdx}`)
                 }
                 const matched = matchedIdx !== -1 ? orderItems[matchedIdx] : null
 
@@ -1403,7 +1738,8 @@ export default function Home() {
           targetProfit,
           packingCost,
           packingCostPerProduct,
-          adCost
+          adCost,
+          fileData.adjustmentRows || []
         )
         setAnalysisResult(normalizeAnalysisResult(result))
       }

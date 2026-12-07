@@ -153,6 +153,27 @@ export default function ResultsSection({
     return { bySku, byOrderId }
   }, [products])
 
+  // Build orderNameLookup from shippingDifferenceItems, returnedOrders, and claims
+  // (these have been through fillProductFromOrderMap in page.js and carry real
+  //  product names from the All Orders file). Used as UI-level fallback when
+  //  page.js merge could not match settlement products to order data.
+  const orderNameLookup = useMemo(() => {
+    const lookup = {} // orderId -> name, sku -> name
+    const sources = [
+      ...(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : []),
+      ...(Array.isArray(returnedOrders) ? returnedOrders : []),
+      ...(Array.isArray(claims) ? claims : [])
+    ]
+    for (const item of sources) {
+      const oid = String(item.orderId || '').trim()
+      const sku = String(item.sku || '').trim()
+      const name = item.product || item.productName || ''
+      if (oid && name && !name.startsWith('Pesanan #')) lookup[`oid:${oid}`] = name
+      if (sku && sku !== '-' && name && !name.startsWith('Pesanan #')) lookup[`sku:${sku}`] = name
+    }
+    return lookup
+  }, [summary?.shippingDifferenceItems, returnedOrders, claims])
+
   /** @param {{ product: string, sku: string | number, orderId: string | number }} c */
   const resolveShippingProductName = (c) => {
     const name = c.product || c.productName || ''
@@ -630,6 +651,7 @@ const borderGlowStyle = `
               totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
               totalUnitsReturned={summary?.totalUnitsReturned || 0}
               returnedOrders={returnedOrders}
+              orderNameLookup={orderNameLookup}
               isPaid={isPaid || isAlreadyPaid}
             />
           </div>
