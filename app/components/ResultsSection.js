@@ -1,16 +1,77 @@
 'use client'
 
 import { useState, useMemo, useEffect, useRef } from 'react'
+// Icons that are missing/unresolvable from `lucide-react` are implemented inline as SVG
+// components, matching the pattern used in UploadSection.js.
+/** @param {{ className?: string, [key: string]: any }} props */
+const Download = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+)
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const ChevronDown = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+)
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const Loader = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <line x1="12" y1="2" x2="12" y2="6" />
+    <line x1="12" y1="18" x2="12" y2="22" />
+    <line x1="4.93" y1="4.93" x2="7.76" y2="7.76" />
+    <line x1="16.24" y1="16.24" x2="19.07" y2="19.07" />
+    <line x1="2" y1="12" x2="6" y2="12" />
+    <line x1="18" y1="12" x2="22" y2="12" />
+    <line x1="4.93" y1="19.07" x2="7.76" y2="16.24" />
+    <line x1="16.24" y1="7.76" x2="19.07" y2="4.93" />
+  </svg>
+)
 import {
   DollarSign,
-  ArrowDown,
   AlertTriangle,
-  Download,
   Lock,
-
-  ChevronUp,
-  ChevronDown,
-  Loader,
   Maximize2,
   Minimize2,
   Truck,
@@ -76,6 +137,7 @@ const USED_VOUCHERS_KEY = 'audit_used_vouchers'
  * @property {(type: string, payload: unknown) => void} [onRecordEvent]
  * @property {Record<string, number>} [packingCostPerProduct]
  * @property {(val: Record<string, number>) => void} [setPackingCostPerProduct]
+ * @property {Record<string, string>} [orderNameLookupProp]
  */
   /**
    * @param {ResultsSectionProps} props
@@ -115,6 +177,7 @@ export default function ResultsSection({
   onRecordEvent,
   packingCostPerProduct = {},
   setPackingCostPerProduct,
+  orderNameLookupProp = {},
 } ) {
   const [paymentSuccess, setPaymentSuccess] = useState(false)
   const [paymentLoading, setPaymentLoading] = useState(false)
@@ -144,7 +207,9 @@ export default function ResultsSection({
 
   // Build lookup map from products by SKU and orderId for resolving "Pesanan #..." fallback names
   const productLookup = useMemo(() => {
+    /** @type {Record<string, any>} */
     const bySku = {}
+    /** @type {Record<string, any>} */
     const byOrderId = {}
     for (const p of products) {
       if (p.sku && p.sku !== '-') bySku[String(p.sku)] = p
@@ -153,28 +218,56 @@ export default function ResultsSection({
     return { bySku, byOrderId }
   }, [products])
 
-  // Build orderNameLookup from shippingDifferenceItems, returnedOrders, and claims
-  // (these have been through fillProductFromOrderMap in page.js and carry real
-  //  product names from the All Orders file). Used as UI-level fallback when
-  //  page.js merge could not match settlement products to order data.
+  // Build orderNameLookup from shippingDifferenceItems, returnedOrders, claims,
+  // AND products (products already matched by applyAutoMergeAndGrouping carry
+  //  real product names from the All Orders file). Used as UI-level fallback
+  //  when page.js merge could not match settlement products to order data.
+  // Build orderNameLookup from prop (page.js orderProductMap) + internal sources
+  // (shippingDifferenceItems, returnedOrders, claims, products). Used as UI-level
+  // fallback to resolve \"Pesanan #...\" / numeric names in HppInputTable & ProfitLeakTable.
   const orderNameLookup = useMemo(() => {
+    /** @type {Record<string, string>} */
     const lookup = {} // orderId -> name, sku -> name
+
+    // 1. Mulai dengan prop orderNameLookup dari page.js (dibangun langsung dari orderProductMap)
+    if (orderNameLookupProp && typeof orderNameLookupProp === 'object') {
+      Object.assign(lookup, orderNameLookupProp)
+    }
+
     const sources = [
       ...(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : []),
       ...(Array.isArray(returnedOrders) ? returnedOrders : []),
-      ...(Array.isArray(claims) ? claims : [])
+      ...(Array.isArray(claims) ? claims : []),
+      ...(Array.isArray(products) ? products : [])
     ]
+    // Deteksi nama generik agar tidak masuk ke lookup (hasilnya akan salah)
+    /** @param {string} name */
+    const isGenericLookupName = (name) => {
+      if (!name || String(name).trim() === '') return true
+      const n = String(name).trim()
+      if (n.startsWith('Pesanan #')) return true
+      if (n === 'Produk Tanpa Nama') return true
+      if (n.startsWith('Dana Penjualan Pesanan')) return true
+      if (n.startsWith('Dana Penjualan')) return true
+      if (/^(INV|ORDER|INVOICE|NO\.?\s*INV|#)[\w\-]+$/i.test(n)) return true
+      // Nama yang berupa angka nominal (0, 100000, 120000, dll) bukan nama produk asli
+      if (/^\d[\d.,]*$/.test(n)) return true
+      return false
+    }
+
     for (const item of sources) {
-      const oid = String(item.orderId || '').trim()
-      const sku = String(item.sku || '').trim()
-      const name = item.product || item.productName || ''
-      if (oid && name && !name.startsWith('Pesanan #')) lookup[`oid:${oid}`] = name
-      if (sku && sku !== '-' && name && !name.startsWith('Pesanan #')) lookup[`sku:${sku}`] = name
+      /** @type {any} */
+      const it = item
+      const oid = String(it.orderId || '').trim()
+      const sku = String(it.sku || '').trim()
+      const name = it.product || it.productName || ''
+      if (oid && name && !isGenericLookupName(name)) lookup[`oid:${oid}`] = name
+      if (sku && sku !== '-' && name && !isGenericLookupName(name)) lookup[`sku:${sku}`] = name
     }
     return lookup
-  }, [summary?.shippingDifferenceItems, returnedOrders, claims])
+  }, [orderNameLookupProp, summary?.shippingDifferenceItems, returnedOrders, claims, products])
 
-  /** @param {{ product: string, sku: string | number, orderId: string | number }} c */
+  /** @param {{ product: string, sku: string | number, orderId: string | number, productName?: string }} c */
   const resolveShippingProductName = (c) => {
     const name = c.product || c.productName || ''
     if (name.startsWith('Pesanan #')) {
@@ -236,7 +329,7 @@ export default function ResultsSection({
    * @param {string | number} value
    */
   const handlePackingCostChange = (productId, value) => {
-    setPackingCostPerProduct((/** @type {Record<string, number>} */ prev) => ({ ...prev, [productId]: Number(value) }))
+    setPackingCostPerProduct?.({ ...packingCostPerProduct, [String(productId)]: Number(value) })
   }
 
   const handleDownloadExcel = () => {
@@ -272,10 +365,12 @@ export default function ResultsSection({
   }
 
   // --- Voucher / Promo Code — divalidasi dari konfigurasi admin (/api/admin) ---
-  const [adminVouchers, setAdminVouchers] = useState({
+  /** @type {{ masterCode: string; oneTimeCodes: string[] }} */
+  const initialVouchers = {
     masterCode: 'ADMIN-MASTER-2026',
     oneTimeCodes: [],
-  })
+  }
+  const [adminVouchers, setAdminVouchers] = useState(initialVouchers)
 
   useEffect(() => {
     // Muat voucher dari admin config saat component mount
@@ -393,7 +488,7 @@ const computed = useMemo(() => {
   // Total biaya packing langsung dari products + packingCostPerProduct
   // (summary.totalPacking dari parser sering 0; sumber kebenaran adalah input user di HppInputTable)
   const totalBiayaPacking = (products || []).reduce(
-    (acc, p) => acc + Number(packingCostPerProduct[p.id] || 0) * Math.max(Number(p.unitsSold || 0), 1),
+    (acc, p) => acc + Number(packingCostPerProduct[String(p.id)] || 0) * Math.max(Number(p.unitsSold || 0), 1),
     0
   )
 
@@ -448,6 +543,18 @@ const borderGlowStyle = `
     }
   `;
 
+  // Typed aliases (JSDoc) to replace TS `as` assertions, which are not allowed in .js files.
+  /** @type {any} */
+  const productsAny = products
+  /** @type {any} */
+  const returnedOrdersAny = returnedOrders
+  /** @type {any[]} */
+  const claimsAny = claims
+  /** @type {(val: number) => void} */
+  const onAdCostChangeFn = onAdCostChange ?? (() => {})
+  /** @type {() => void} */
+  const onResetAllFn = onResetAll ?? (() => {})
+
   return (
     <section className={`bg-gray-50 ${adminConfig?.bannerEnabled === true ? 'md:py-3' : 'md:py-6'}`}>
       <style>{borderGlowStyle}</style>
@@ -459,8 +566,11 @@ const borderGlowStyle = `
           <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-2 text-shine">
             Audit Dana Marketplace
           </h2>
-          <p className="text-lg text-gray-600">
+          <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
+              v3.0-aktif
+            </span>
           </p>
         </div>
 
@@ -478,7 +588,7 @@ const borderGlowStyle = `
           </div>
           <div className={`bg-white rounded-xl p-6 border border-red-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
             <div className="flex items-center gap-3 mb-3">
-              <ArrowDown className="w-5 h-5 text-red-600" />
+              <ChevronDown className="w-5 h-5 text-red-600" />
               <h3 className="font-semibold text-gray-900">− Total Potongan Marketplace</h3>
             </div>
             <p className={`text-3xl font-bold text-red-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.7s' }}>
@@ -529,7 +639,7 @@ const borderGlowStyle = `
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-              <ArrowDown className="w-4 h-4 text-red-600" />
+              <ChevronDown className="w-4 h-4 text-red-600" />
               Pecahan Potongan per Kolom Asli Excel
             </h3>
             <span className="text-xs text-gray-500">
@@ -546,8 +656,8 @@ const borderGlowStyle = `
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {summary?.deductionBreakdown?.length > 0 ? (
-                  summary?.deductionBreakdown
+                {(summary?.deductionBreakdown?.length ?? 0) > 0 ? (
+                  (summary?.deductionBreakdown || [])
                     .filter((item) => item.amount > 0)
                     // Blokir kolom non-finansial (tanggal/waktu/dll) agar tidak pernah muncul sebagai baris potongan di UI
                     .filter((item) => !isNonFinancialColumn(item.label))
@@ -572,10 +682,10 @@ const borderGlowStyle = `
                    namun masih ikut menyusut dalam totalGrossDeduction (totalGross - settlementAmount) */}
                 {(summary?.totalGrossDeduction || 0) > 0 && (
                   <>
-                    {summary?.deductionBreakdown?.length > 0 ? (
+                    {(summary?.deductionBreakdown?.length ?? 0) > 0 ? (
                       <>
                         {(() => {
-                          const shownSum = summary?.deductionBreakdown
+                          const shownSum = (summary?.deductionBreakdown || [])
                           .filter((item) => item.amount > 0)
                             .filter((item) => !isNonFinancialColumn(item.label))
                             .reduce((acc, item) => acc + Math.abs(item.amount || 0), 0)
@@ -638,19 +748,19 @@ const borderGlowStyle = `
 
           <div className="mb-6">
             <HppInputTable
-              products={products}
+              products={productsAny}
               onHppChange={onHppChange}
               packingCost={packingCost}
               setPackingCost={setPackingCost}
               packingCostPerProduct={packingCostPerProduct}
               onPackingCostChange={handlePackingCostChange}
               adCostPeriod={adCost}
-              onAdCostChange={onAdCostChange}
-              onResetAll={onResetAll}
+              onAdCostChange={onAdCostChangeFn}
+              onResetAll={onResetAllFn}
               totalAllUnits={summary?.totalAllUnits || 0}
               totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
               totalUnitsReturned={summary?.totalUnitsReturned || 0}
-              returnedOrders={returnedOrders}
+              returnedOrders={returnedOrdersAny}
               orderNameLookup={orderNameLookup}
               isPaid={isPaid || isAlreadyPaid}
             />
@@ -823,7 +933,7 @@ const borderGlowStyle = `
             </div>
             {/* === RINCIAN SELISIH ONGKIR (BEBAN PENJUAL) === */}
             {((Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
-              .concat(Array.isArray(claims) ? claims : [])
+              .concat(claimsAny)
               .some((c) => (c.difference || 0) > 0)) && (
               <div ref={shippingDiffSectionRef} className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
                 <div className="flex items-center gap-2 mb-3">
@@ -844,7 +954,7 @@ const borderGlowStyle = `
                   </thead>
                   <tbody className="divide-y divide-blue-100">
                     {(Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
-                      .concat(Array.isArray(claims) ? claims : [])
+                      .concat(claimsAny)
                       .filter((item, idx, self) =>
                         idx === self.findIndex((i) =>
                           i.orderId === item.orderId &&
@@ -870,7 +980,7 @@ const borderGlowStyle = `
                       <td className="px-4 py-3 text-right text-blue-800">
                         {formatRupiah(
                           (Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : [])
-                            .concat(Array.isArray(claims) ? claims : [])
+                            .concat(claimsAny)
                             .filter((item, idx, self) =>
                               idx === self.findIndex(
                                 (i) =>
@@ -1002,7 +1112,7 @@ const borderGlowStyle = `
 
             {/* ProfitLeakTable — mengelola scroll internal sendiri (thead dan kolom tidak ikut scroll) */}
             <ProfitLeakTable
-              products={products}
+              products={productsAny}
               claims={claims}
               unlocked={unlocked}
               packingCost={packingCost}
@@ -1010,6 +1120,7 @@ const borderGlowStyle = `
               feeRatio={computed?.feeRatio ?? 0}
               packingCostPerProduct={packingCostPerProduct}
               zoomed={isPriceTableZoomed}
+              orderNameLookup={orderNameLookup}
             />
             
             {/* Download button - keluar dari area scroll, selalu terlihat di bagian bawah (mode normal) */}
@@ -1053,7 +1164,7 @@ const borderGlowStyle = `
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-emerald-100">
-                    {summary.logisticsClaimItems.map((c, idx) => (
+                    {summary?.logisticsClaimItems?.map((c, idx) => (
                       <tr key={`klaim-${idx}`}>
                         <td className="px-4 py-3 text-gray-900 font-medium">{c.orderId || '-'}</td>
                         <td className="px-4 py-3 text-gray-600">{c.product || '-'}</td>

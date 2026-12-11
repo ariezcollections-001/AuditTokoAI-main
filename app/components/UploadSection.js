@@ -157,14 +157,65 @@ export default function UploadSection({
    * @param {Array} records
    * @returns {'SETTLEMENT' | 'ORDER' | 'UNKNOWN'}
    */
-  function classifyFileRole(headers, records) {
+  function classifyFileRole(headers, records, fileName) {
     const headerTexts = (headers || []).map(h => String(h || '').toLowerCase())
     const rowTexts = (records || []).slice(0, 10).flatMap(r =>
       Object.values(r || {}).map(v => String(v || '').toLowerCase())
     )
     const allTexts = [...headerTexts, ...rowTexts]
 
-    // Indikator file SETTLEMENT / Income: ada total penghasilan, total settlement, dana cair
+    // --- Deteksi khusus TOKOPEDIA: SETTLEMENT (Saldo Penghasilan / mutasi rekening) ---
+    // File Tokopedia format mutasi rekening/penghasilan mengandung kolom keuangan tertentu.
+    // Nama kolom bisa bervariasi (misal: 'No Invoice' bukan 'Nomor Invoice', 'Tipe' bukan 'Tipe Transaksi').
+    const fname = String(fileName || '').toLowerCase()
+    const nameHasSettlementKeywords = fname.includes('saldo penghasilan') ||
+      fname.includes('settlement') ||
+      fname.includes('saldo') ||
+      fname.includes('penghasilan')
+
+    const tokopediaSettlementHeaderKeywords = [
+      'nomor invoice', 'no invoice', 'invoice', 'nomor inv', 'no inv',
+      'tanggal', 'tipe transaksi', 'jenis transaksi', 'tipe', 'keterangan', 'deskripsi',
+      'nominal (rp)', 'nominal', 'kredit (rp)', 'kredit', 'debit (rp)', 'debit',
+      'saldo (rp)', 'saldo', 'total penghasilan', 'total pendapatan',
+      'total settlement', 'dana cair', 'total settlement amount'
+    ]
+
+    const hasTokopediaSettlementHeaders = allTexts.some(t =>
+      tokopediaSettlementHeaderKeywords.some(kw => t.includes(kw))
+    )
+
+    const hasKreditDebitRows = rowTexts.some(r =>
+      r.includes('kredit') || r.includes('debit')
+    )
+
+    const hasNominalSaldoRows = rowTexts.some(r =>
+      // Harus ada indikator saldo secara eksplisit, bukan cuma 'rp' yang muncul dua kali
+      // (mis. 'Harga Jual (Rp)' di file ORDER tidak boleh dianggap saldo).
+      (r.includes('nominal') || r.includes('rp')) && r.includes('saldo')
+    )
+
+    // Jika nama file mengandung kata kunci SETTLEMENT, atau header/row menunjukkan format mutasi rekening
+    if (nameHasSettlementKeywords || (hasTokopediaSettlementHeaders && (hasKreditDebitRows || hasNominalSaldoRows))) {
+      return 'SETTLEMENT'
+    }
+
+    // --- Deteksi khusus TOKOPEDIA: ORDER (Daftar Pesanan) ---
+    // File Daftar Pesanan Tokopedia memiliki header Nama Produk, SKU, Jumlah, Harga Jual, Status Pesanan.
+    // Beberapa header (mis. 'Nomor Invoice') cocok dengan kata kunci settlement, tetapi file ini
+    // adalah ORDER karena tidak ada baris kredit/debit maupun nominal saldo.
+    const tokopediaOrderHeaderKeywords = [
+      'nama produk', 'product name', 'sku', 'nomor sku', 'seller sku', 'jumlah', 'qty', 'quantity',
+      'harga jual', 'harga jual (rp)', 'harga satuan', 'status pesanan', 'order status',
+      'no resi', 'nomor resi', 'resi', 'nama barang', 'kode produk', 'daftar pesanan', 'all orders'
+    ]
+    const hasTokopediaOrderHeaders = allTexts.some(t =>
+      tokopediaOrderHeaderKeywords.some(kw => t.includes(kw))
+    )
+
+    // Indikator file SETTLEMENT / Income: ada total omzet, total settlement, dana cair
+    // (dideklarasikan di sini agar tersedia untuk pengecualian deteksi ORDER di bawah,
+    // menghindari ReferenceError karena TDZ pada const hasSettlementKeywords).
     const hasSettlementKeywords = allTexts.some(t =>
       t.includes('total penghasilan') ||
       t.includes('total income') ||
@@ -174,7 +225,18 @@ export default function UploadSection({
       t.includes('payout') ||
       t.includes('laporan penghasilan penjual')
     )
-    // Indikator file ORDER: ada status pesanan, no resi, opsi pengiriman, no pesanan, nama produk, sku, tanpa total penghasilan
+
+    // Jika file adalah Tokopedia ORDER (header order lengkap) tanpa indikator settlement definitif,
+    // klasifikasikan sebagai ORDER meski header 'nomor invoice' cocok kata kunci settlement.
+    // Tidak perlu mengecualikan hasTokopediaSettlementHeaders karena sudah dicek di
+    // atas (baris 197) bahwa tidak ada baris kredit/debit/saldo — jika ada kredit/debit
+    // baris, file sudah diklasifikasikan SETTLEMENT di baris 197 dan tidak akan sampai kesini.
+    if (hasTokopediaOrderHeaders && !hasKreditDebitRows && !hasNominalSaldoRows && !nameHasSettlementKeywords && !hasSettlementKeywords) {
+      return 'ORDER'
+    }
+
+    // --- Deteksi ORDER (Daftar Pesanan) ---
+    // File ORDER memiliki rincian item pesanan produk
     const hasOrderKeywords = allTexts.some(t =>
       t.includes('status pesanan') ||
       t.includes('opsi pengiriman') ||
@@ -191,12 +253,19 @@ export default function UploadSection({
       t.includes('sku') ||
       t.includes('seller sku') ||
       t.includes('quantity') ||
-      t.includes('sku id')
+      t.includes('sku id') ||
+      t.includes('daftar pesanan') || t.includes('all orders')
     )
 
-    if (hasSettlementKeywords && !hasOrderKeywords) return 'SETTLEMENT'
-    if (hasOrderKeywords && !hasSettlementKeywords) return 'ORDER'
+    // Logika prioritas:
+    // 1. Jika file adalah Tokopedia Settlement (format mutasi rekening) -> SETTLEMENT
+    // 2. Jika file genuine ORDER (ada status/order items tanpa characteristic Tokopedia settlement) -> ORDER
+    // 3. Jika ada keduanya -> SETTLEMENT (prioritas keuangan)
+    if (hasOrderKeywords && !nameHasSettlementKeywords && !hasSettlementKeywords) return 'ORDER'
+    if (hasSettlementKeywords && !hasTokopediaSettlementHeaders && !nameHasSettlementKeywords) return 'SETTLEMENT'
     if (hasSettlementKeywords && hasOrderKeywords) return 'SETTLEMENT' // prioritas keuangan
+    if (hasOrderKeywords && !hasSettlementKeywords && !nameHasSettlementKeywords) return 'ORDER'
+
     return 'UNKNOWN'
   }
 
@@ -251,15 +320,26 @@ export default function UploadSection({
       }
     }
     
-    await onFileProcessed(
-      pendingRecords,
-      mergedMapping,
-      pendingHeaders,
-      fileName || 'file',
-      {},
-      marketplace,
-      uploadedFiles
-    )
+    try {
+      await onFileProcessed(
+        pendingRecords,
+        mergedMapping,
+        pendingHeaders,
+        fileName || 'file',
+        {},
+        marketplace,
+        uploadedFiles
+      )
+    } catch (err) {
+      if (err.message === 'ZERO_SAFETY_TRIGGERED') {
+        setError(
+          'Gagal menganalisis file: kolom Harga Jual (Omzet Kotor) dan Total Dana Cair tidak terdeteksi. ' +
+          'Silakan pilih kolom yang sesuai di dropdown pemetaan manual di atas.'
+        )
+      } else {
+        setError(err.message || NON_EXCEL_WARNING_MESSAGE)
+      }
+    }
   }
 
   const handleSkipManualMapping = async () => {
@@ -288,15 +368,26 @@ export default function UploadSection({
     setManualMapping({})
     setPendingRecords(null)
     setPendingHeaders(null)
-    await onFileProcessed(
-      pendingRecords,
-      autoMapping,
-      pendingHeaders,
-      fileName || 'file',
-      {},
-      marketplace,
-      uploadedFiles
-    )
+    try {
+      await onFileProcessed(
+        pendingRecords,
+        autoMapping,
+        pendingHeaders,
+        fileName || 'file',
+        {},
+        marketplace,
+        uploadedFiles
+      )
+    } catch (err) {
+      if (err.message === 'ZERO_SAFETY_TRIGGERED') {
+        setError(
+          'Gagal menganalisis file: kolom Harga Jual (Omzet Kotor) dan Total Dana Cair tidak terdeteksi. ' +
+          'Silakan pilih kolom yang sesuai di dropdown pemetaan manual di atas.'
+        )
+      } else {
+        setError(err.message || NON_EXCEL_WARNING_MESSAGE)
+      }
+    }
   }
 
   const handleFile = async (e) => {
@@ -350,6 +441,7 @@ export default function UploadSection({
         const parsed = await parseExcelFile(file)
         headers = parsed.headers
         records = parsed.records
+        const sections = parsed.sections
 
         // === Tangani baris deskripsi kolom (TikTok Shop All Orders) ===
         // Beberapa file ekspor TikTok Shop memiliki baris ke-2 yang berisi teks
@@ -389,7 +481,7 @@ export default function UploadSection({
           continue
         }
 
-        const role = classifyFileRole(headers, records)
+        const role = classifyFileRole(headers, records, file.name)
         const statusLabel =
           role === 'SETTLEMENT' ? 'File Keuangan Terdeteksi' :
           role === 'ORDER' ? 'File Pesanan Terdeteksi' :
@@ -439,19 +531,163 @@ export default function UploadSection({
           }
         }
 
+        // === Deteksi TOKOPEDIA (Saldo Penghasilan + Daftar Pesanan) ===
+        // File Tokopedia dapat berupa laporan Saldo Penghasilan (mutasi rekening)
+        // atau Daftar Pesanan (order detail). detectMarketplace berdasarkan header
+        // kadang masih 'generic', sehingga ditambahkan deteksi lintas marketplace
+        // berdasarkan nama file dan pola header khas Tokopedia.
+        if (effectiveMarketplace === 'auto' || effectiveMarketplace === 'generic') {
+          const fname = String(file.name || '').toLowerCase()
+          const fnameTokopedia = fname.includes('tokopedia') ||
+            fname.includes('saldo penghasilan') ||
+            fname.includes('daftar pesanan')
+
+          const tokopediaHeaderPatterns = [
+            'nomor invoice', 'no invoice', 'invoice', 'nomor inv', 'no inv',
+            'tipe transaksi', 'jenis transaksi', 'tipe', 'keterangan', 'deskripsi',
+            'nominal (rp)', 'nominal', 'kredit (rp)', 'kredit', 'debit (rp)', 'debit',
+            'saldo (rp)', 'saldo akhir', 'saldo', 'nama produk', 'product name',
+            'sku', 'nomor sku', 'jumlah', 'qty', 'harga jual', 'harga jual (rp)',
+            'status pesanan', 'order status', 'nilai kupon toko terpakai', 'voucher toko',
+            'resi', 'no resi', 'nomor resi', 'ongkir', 'biaya kirim', 'komisi', 'potongan'
+          ]
+          const tokopediaHeaderHits = headerTexts.filter(ht =>
+            tokopediaHeaderPatterns.some(p => ht.includes(p) || p.includes(ht))
+          ).length
+
+          // Deteksi sebagai tokopedia jika nama file mengandung kata kunci Tokopedia
+          // ATAU minimal 3 pola header khas Tokopedia cocok.
+          if (fnameTokopedia || tokopediaHeaderHits >= 3) {
+            effectiveMarketplace = 'tokopedia'
+          }
+        }
+
         const { mapping, requiredColumnConfidence } = smartMapHeaders(headers, effectiveMarketplace)
 
-        results.push({
-          name: file.name,
-          role,
-          status: statusLabel,
-          headers,
-          records,
-          mapping,
-          marketplace: effectiveMarketplace,
-          requiredColumnConfidence,
-          adjustmentRows: parsed.adjustmentRows || []
-        })
+        // === Deteksi file gabungan (Order + Settlement dalam satu file) ===
+        // Jika header mengandung kolom ORDER dan SETTLEMENT sekaligus,
+        // pecah menjadi dua entri agar auto-merge (orderProductMap) dapat bekerja
+        // dan nama produk / SKU asli dapat ditampilkan di UI.
+        const headerTextsLower = headers.map(h => String(h || '').toLowerCase())
+        const hasOrderColumns = headerTextsLower.some(h =>
+          h.includes('sku id') || h.includes('seller sku') || h.includes('product name') ||
+          h.includes('quantity') || h.includes('order id') || h.includes('no. pesanan') ||
+          h.includes('fulfillment type') || h.includes('shipping provider')
+        )
+        const hasSettlementColumns = headerTextsLower.some(h =>
+          h.includes('total revenue') || h.includes('total settlement amount') ||
+          h.includes('seller discounts') || h.includes('platform commission fee') ||
+          h.includes('total fees') || h.includes('order amount')
+        )
+
+        const pushEntry = (entryRole, entryStatus, entryRecords, entryName, entryHeaders, entryMapping) => {
+          results.push({
+            name: entryName,
+            role: entryRole,
+            status: entryStatus,
+            headers: entryHeaders || headers,
+            records: entryRecords,
+            mapping: entryMapping || mapping,
+            marketplace: effectiveMarketplace,
+            requiredColumnConfidence,
+            adjustmentRows: parsed.adjustmentRows || []
+          })
+        }
+
+        if (role === 'SETTLEMENT' && hasOrderColumns && hasSettlementColumns) {
+          // Jika scanAllSheets telah mendeteksi section break, gunakan data section langsung
+          if (sections && sections.length >= 2) {
+            for (const sec of sections) {
+              const secHeaderTexts = sec.headers.map(h => String(h || '').toLowerCase())
+              const secHasOrder = secHeaderTexts.some(h =>
+                h.includes('sku id') || h.includes('seller sku') || h.includes('product name') ||
+                h.includes('quantity') || h.includes('order id') || h.includes('no. pesanan') ||
+                h.includes('fulfillment type') || h.includes('shipping provider')
+              )
+              const secHasSettlement = secHeaderTexts.some(h =>
+                h.includes('total revenue') || h.includes('total settlement amount') ||
+                h.includes('seller discounts') || h.includes('platform commission fee') ||
+                h.includes('total fees') || h.includes('order amount')
+              )
+
+              if (secHasOrder) {
+                const { mapping: secMapping } = smartMapHeaders(sec.headers, effectiveMarketplace)
+                pushEntry('ORDER', 'File Pesanan Terdeteksi', sec.records, file.name + ' — Order', sec.headers, secMapping)
+              } else if (secHasSettlement) {
+                const { mapping: secMapping } = smartMapHeaders(sec.headers, effectiveMarketplace)
+                pushEntry('SETTLEMENT', 'File Keuangan Terdeteksi', sec.records, file.name, sec.headers, secMapping)
+              } else {
+                pushEntry(role, statusLabel, sec.records, file.name, sec.headers, mapping)
+              }
+            }
+          } else {
+            // Cari baris pemisah (kosong) antara section Order dan Settlement
+            const separatorIdx = records.findIndex(r => {
+              const vals = Object.values(r || {}).filter(v => v != null && String(v).trim() !== '')
+              return vals.length === 0
+            })
+
+            if (separatorIdx > 0) {
+            const orderRecords = records.slice(0, separatorIdx)
+            const settlementRecords = records.slice(separatorIdx + 1)
+
+            // ORDER entry: gunakan headers & mapping asli (dari header Order section)
+            pushEntry('ORDER', 'File Pesanan Terdeteksi', orderRecords, file.name + ' — Order')
+
+            // SETTLEMENT entry: deteksi apakah baris pertama setelah pemisah adalah header section Settlement
+            let settlementHeaders = headers
+            let settlementMapping = mapping
+            let settlementDataRecords = settlementRecords
+
+            if (settlementRecords.length > 0) {
+              const firstRec = settlementRecords[0]
+              const firstRecVals = Object.values(firstRec || {})
+              const firstRecStr = firstRecVals.map(v => String(v || '').trim()).filter(h => h !== '')
+
+              // Heuristik: baris header Settlement biasanya mengandung kata kunci keuangan
+              const looksLikeSettlementHeader = firstRecStr.some(h => {
+                const hl = h.toLowerCase()
+                return hl.includes('total revenue') ||
+                  hl.includes('total settlement amount') ||
+                  hl.includes('order/adjustment id') ||
+                  hl.includes('order created time') ||
+                  hl.includes('order settled time') ||
+                  hl.includes('seller discounts') ||
+                  hl.includes('platform commission fee') ||
+                  hl.includes('total fees') ||
+                  hl.includes('currency')
+              })
+
+              if (looksLikeSettlementHeader && firstRecStr.length >= 4) {
+                // Baris pertama adalah header section Settlement — pakai sebagai headers baru
+                settlementHeaders = firstRecStr
+                settlementDataRecords = settlementRecords.slice(1) // Lewati baris header
+
+                // Re-key records Settlement: kolom pada posisi i menggunakan settlementHeaders[i]
+                // (records asli masih menggunakan kunci header Order dari scanAllSheets)
+                settlementDataRecords = settlementDataRecords.map(row => {
+                  const newObj = {}
+                  settlementHeaders.forEach((h, idx) => {
+                    const originalKey = headers[idx] // kunci asli pada posisi kolom yang sama
+                    newObj[h] = row[originalKey] !== undefined ? row[originalKey] : ''
+                  })
+                  return newObj
+                })
+
+                const { mapping: newMapping } = smartMapHeaders(settlementHeaders, effectiveMarketplace)
+                settlementMapping = newMapping
+              }
+            }
+
+            pushEntry('SETTLEMENT', 'File Keuangan Terdeteksi', settlementDataRecords, file.name, settlementHeaders, settlementMapping)
+          } else {
+            // Tidak ada pemisah jelas, gunakan entri tunggal
+            pushEntry(role, statusLabel, records, file.name)
+          }
+        }
+      } else {
+        pushEntry(role, statusLabel, records, file.name)
+      }
       } catch (err) {
         setError(err.message || NON_EXCEL_WARNING_MESSAGE)
       }
@@ -466,16 +702,28 @@ export default function UploadSection({
     const settlementFile = results.find((f) => f.role === 'SETTLEMENT')
     if (settlementFile) {
       const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence, adjustmentRows } = settlementFile
-      await onFileProcessed(
-        records,
-        mapping,
-        headers,
-        name,
-        requiredColumnConfidence,
-        mp,
-        results, // pass semua file untuk auto-merge
-        adjustmentRows // pass adjustment rows dari sheet Adjustment (multi-sheet TikTok)
-      )
+      try {
+        await onFileProcessed(
+          records,
+          mapping,
+          headers,
+          name,
+          requiredColumnConfidence,
+          mp,
+          results, // pass semua file untuk auto-merge
+          adjustmentRows // pass adjustment rows dari sheet Adjustment (multi-sheet TikTok)
+        )
+      } catch (err) {
+        if (err.message === 'ZERO_SAFETY_TRIGGERED') {
+          setError(
+            'Gagal menganalisis file: kolom Harga Jual (Omzet Kotor) dan Total Dana Cair tidak terdeteksi otomatis. ' +
+            'Kemungkinan besar nama kolom di file Anda tidak standar. Silakan gunakan pemetaan kolom manual di bawah ini, ' +
+            'atau pastikan file berisi data transaksi yang valid.'
+          )
+        } else {
+          setError(err.message || NON_EXCEL_WARNING_MESSAGE)
+        }
+      }
     } else if (results.length > 0) {
       // Tidak ada file SETTLEMENT (Income). File ORDER atau UNKNOWN tidak bisa
       // diproses sendirian karena tidak berisi total omzet dan dana cair.
@@ -574,8 +822,7 @@ export default function UploadSection({
               </span>
             </div>
             <p className="text-sm text-slate-500 mb-8 max-w-sm mx-auto">
-              Format yang didukung: .xlsx dan .csv dari Seller Center
-              Shopee, TikTok Shop, Tokopedia, Lazada, atau Bukalapak.
+              Format yang didukung: .xlsx dan .csv
             </p>
 
             <div className="relative flex flex-col sm:flex-row gap-4 justify-center">

@@ -1,12 +1,14 @@
 'use client'
 import React, { useState, useEffect } from 'react'
-import { formatRupiah, formatPercent } from '../lib/analysis.cjs'
+import { formatRupiah, formatPercent, normalizeOrderId } from '../lib/analysis.cjs'
 import { DollarSign, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
 
 /**
  * @typedef {Object} Product
  * @property {string | number} id
+ * @property {string | number} orderId
  * @property {string} name
+ * @property {string} sku
  * @property {number} unitsSold
  * @property {number} grossRevenue
  * @property {number} settlementAmount
@@ -49,17 +51,39 @@ function HppInputTable({
   isPaid = false,
 }) {
 
-  // Resolve nama produk: prioritas nama asli dari orderNameLookup (bangun dari
-  // shippingDifferenceItems/returnedOrders/claims yang telah melalui
-  // fillProductFromOrderMap di page.js). Fallback ke p.name jika bukan "Pesanan #...".
+  // Deteksi nama fallback generik yang harus diganti dengan nama asli dari orderNameLookup
+  /**
+   * @param {string} name
+   */
+  const isGenericProductName = (name) => {
+    if (!name || String(name).trim() === '') return true
+    const n = String(name).trim()
+    if (n.startsWith('Pesanan #')) return true
+    if (n === 'Produk Tanpa Nama') return true
+    if (n.startsWith('Dana Penjualan Pesanan')) return true
+    if (n.startsWith('Dana Penjualan')) return true
+    if (/^(INV|ORDER|INVOICE|NO\.?\s*INV|#)[\w\-]+$/i.test(n)) return true
+    // Nama yang berupa angka nominal (0, 100000, 120000, dll) bukan nama produk asli
+    if (/^\d[\d.,]*$/.test(n)) return true
+    return false
+  }
+
+  /**
+   * Resolve nama produk: prioritas nama asli dari orderNameLookup (bangun dari
+   * shippingDifferenceItems/returnedOrders/claims yang telah melalui
+   * fillProductFromOrderMap di page.js). Fallback ke p.name jika bukan "Pesanan #...".
+   * @param {Product} p
+   */
   const resolveProductName = (p) => {
     if (!p) return 'Produk Tanpa Nama'
     const name = String(p.name || '').trim()
-    if (!name.startsWith('Pesanan #')) return name || 'Produk Tanpa Nama'
-    const oid = String(p.orderId || '').trim()
+    const oid = normalizeOrderId(p.orderId || '')
     const sku = String(p.sku || '').trim()
-    if (oid && orderNameLookup[`oid:${oid}`]) return orderNameLookup[`oid:${oid}`]
-    if (sku && sku !== '-' && orderNameLookup[`sku:${sku}`]) return orderNameLookup[`sku:${sku}`]
+    // Jika nama adalah fallback generik, coba ambil dari orderNameLookup (dari orderProductMap)
+    if (isGenericProductName(name)) {
+      if (oid && orderNameLookup[`oid:${oid}`]) return orderNameLookup[`oid:${oid}`]
+      if (sku && sku !== '-' && orderNameLookup[`sku:${sku}`]) return orderNameLookup[`sku:${sku}`]
+    }
     return name || 'Produk Tanpa Nama'
   }
 
@@ -186,6 +210,7 @@ function HppInputTable({
             <table className="w-full text-sm">
                 <thead className="sticky top-0 z-20 bg-slate-100 border-b border-slate-200">
                   <tr>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">SKU</th>
                     <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Produk</th>
                     <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Terjual</th>
                     <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Harga Jual &amp; Dana Cair / pcs</th>
@@ -221,6 +246,7 @@ function HppInputTable({
                     const rowBadge = statusBaru === 'Rugi' ? 'bg-red-50' : statusBaru === 'Margin Tipis' ? 'bg-amber-50' : 'bg-emerald-50'
                     return (
                       <tr key={p.id} className={`${rowBadge} hover:bg-slate-50/50 transition shadow-sm shadow-hover`}>
+                        <td className="px-6 py-3">{p.sku || "-"}</td>
                         <td className="px-6 py-3"><div className="font-medium text-slate-900">{resolveProductName(p)}</div></td>
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">{p.unitsSold}</td>
                         <td className="px-6 py-3 text-right text-slate-600 font-medium">
@@ -282,7 +308,7 @@ function HppInputTable({
                       </tr>
                     )})}
                     {products.length === 0 && (
-                      <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500">Belum ada data produk. Silakan unggah laporan terlebih dahulu.</td></tr>
+                      <tr><td colSpan={7} className="px-6 py-8 text-center text-slate-500">Belum ada data produk. Silakan unggah laporan terlebih dahulu.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -352,6 +378,7 @@ function HppInputTable({
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-20 bg-slate-100 border-b border-slate-200">
                 <tr className="border-b border-slate-100 bg-slate-50">
+                  <th className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase">SKU</th>
                   <th className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase">Produk</th>
                   <th className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase">Terjual</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-500 uppercase">Harga Jual &amp; Dana Cair / pcs</th>
@@ -395,6 +422,7 @@ function HppInputTable({
               return (
                 <tr key={p.id} className={`${rowBadge} hover:bg-slate-50/50 transition shadow-sm shadow-hover`}>
                   {/* Kolom 1: Produk */}
+                  <td className="px-6 py-4">{p.sku || "-"}</td>
                   <td className="px-6 py-4">
                     <div className="font-medium text-slate-900">{resolveProductName(p)}</div>
                   </td>
@@ -490,7 +518,7 @@ function HppInputTable({
             )}
             {products.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-6 py-8 text-center text-slate-500">
                   Belum ada data produk. Silakan unggah laporan terlebih dahulu.
                 </td>
               </tr>

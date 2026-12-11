@@ -1,2 +1,0 @@
-FINDSTR: Cannot open ;
-FINDSTR: Cannot open type

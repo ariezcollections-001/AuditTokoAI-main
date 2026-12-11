@@ -2,6 +2,30 @@
 const XLSX = require('xlsx-js-style')
 const { ALIASES, ROOT_RULES, METADATA_WHITELIST, normalizeHeaderDeep, scoreRootRule, isCostHeader, isMetadataHeader, isNonFinancialColumn, buildMergedAliases, FALLBACK_COST_PROMO_KEYWORDS, FALLBACK_SUMMARY_TOTAL_KEYWORDS, isFallbackSummaryOrTotalHeader, classifyOrderStatusNative } = require('./columnAliases.cjs')
 
+/**
+ * Normalisasi ID pesanan agar konsisten antar file Income dan Order.
+ * Menangani notasi ilmiah dari Excel (scientific notation).
+ */
+function normalizeOrderId(id) {
+  let s = String(id || '').trim()
+  const sciMatch = s.match(/^(\d+\.?\d*)E([+-]?\d+)$/i)
+  if (sciMatch) {
+    const [, mantissa, exp] = sciMatch
+    const [intPart, fracPart = ''] = mantissa.split('.')
+    let digits = intPart + fracPart
+    const e = parseInt(exp)
+    if (e >= 0) {
+      const neededZeros = e - fracPart.length
+      if (neededZeros > 0) digits += '0'.repeat(neededZeros)
+      digits = digits.replace('.', '')
+    } else {
+      digits = '0.' + '0'.repeat(-e - 1) + digits
+    }
+    s = digits
+  }
+  return s.replace(/[#\s"'-]/g, '').toUpperCase()
+}
+
 /* ============================================================================
    UNIVERSAL COST KEYWORDS & STRICT BLACKLIST - Dynamic fee breakdown scanning
    ============================================================================ */
@@ -965,8 +989,6 @@ function getMarketplaceAliases(marketplace) {
   if (marketplace === 'shopee') return SHOPEE_COLUMN_ALIASES
   return buildMergedAliases(marketplace)
 }
-
-
 
 function normalizeHeader(h) {
   // Ubah semua pemisah simbol (_ - . / \) menjadi spasi, lalu collapse spasi ganda
@@ -4576,9 +4598,8 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     }
 
     totalUnitsSuccess += sq; totalOrders += 1
-    const pk = hasProductNameColumn
-      ? (fallbackPn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
-      : `${orderId || 'no-order'}_${ri}`
+    const pk = orderId ? `order::${normalizeOrderId(orderId)}::ROW::${ri}::${sku ? `SKU::${sku}` : 'NOSKU'}` : `row::${ri}`
+
     if (!products[pk]) products[pk] = { id: pk, name: fallbackPn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
     const p = products[pk]
     p.orderId = orderId; p.orders += 1
@@ -4588,9 +4609,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     // Omzet Kotor baris = Total Revenue (kolom subtotal) jika ada, jika tidak = harga satuan � qty
     const isShopeePriceTotal = rowTotalRevenue > 0 || (mapping.productPrice ? isRowTotalPriceColumn(mapping.productPrice) : false)
     const rowRevenue = rowTotalRevenue > 0 ? rowTotalRevenue : (isShopeePriceTotal ? gr : gr * sq)
-    
 
-    
     // Potongan per unit: (rowRevenue - rowSettlement) / quantity agar Harga Jual - Potongan = Dana Cair/pcs konsisten untuk Quantity > 1
     const deductionPerUnit = sq > 0 ? (rowRevenue - ss) / sq : 0
     
@@ -4803,17 +4822,17 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
     let selisihOngkir = 0
     if (row['Selisih Ongkos Kirim (Rp)'] !== undefined) selisihOngkir = parseNumberUniversal(row['Selisih Ongkos Kirim (Rp)'])
     totalUnitsSuccess += sq; totalOrders += 1
-    const pk = (pn || 'produk-tanpa-nama').toLowerCase().replace(/\s+/g, ' ').trim()
+    const pk = orderId ? `order::${normalizeOrderId(orderId)}::ROW::${ri}::${sku ? `SKU::${sku}` : 'NOSKU'}` : `row::${ri}`
     if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
     const p = products[pk]
     p.orderId = orderId; p.orders += 1
     if (orderId) p.uniqueOrders.add(orderId)
-    const isTokopediaPriceTotal = mapping.productPrice ? isRowTotalPriceColumn(mapping.productPrice) : false
-    const tokopediaRowGross = isTokopediaPriceTotal ? gr : gr * sq
-    p.unitsSold += sq; p.grossRevenue += tokopediaRowGross; p.unitsSoldSuccess += sq
+    // Shopee productPrice selalu harga SATUAN per item, bukan total baris
+    const rowGross = gr * sq
+    p.unitsSold += sq; p.grossRevenue += rowGross; p.unitsSoldSuccess += sq
     p.settlementAmountSuccess += ss; p.settlementAmount += ss
     p.marketplaceFees += biayaLayanan + potonganKomisi; p.shippingCost += biayaBebasOngkir; p.refunds += refund
-    totalGross += tokopediaRowGross; totalSettlement += ss
+    totalGross += rowGross; totalSettlement += ss
     // Track known columns as processed
     if (row['Biaya Layanan']) usedColsSet.add('Biaya Layanan')
     if (row['Biaya Bebas Ongkir']) usedColsSet.add('Biaya Bebas Ongkir')
@@ -5681,6 +5700,103 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
   }
 }
 
+/**
+ * Build orderProductMap dari file-file ORDER (All Orders / Daftar Pesanan).
+ * Mengembalikan Map<normalizedOrderId, Array<{name, sku, qty, variation, ...}>>.
+ */
+function buildOrderProductMap(allUploadedFiles, marketplace) {
+  const orderProductMap = new Map()
+  const ORDER_COLUMN_ALIASES = {
+    orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak'],
+    productName: ['product name', 'item name', 'product title', 'item title', 'nama produk', 'nama barang', 'nama item', 'judul produk', 'judul barang', 'goods name', 'merchandise name', 'produk', 'item', 'barang', 'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia', 'nama produk lazada', 'sku name', 'sku penjual'],
+    sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli'],
+    quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit'],
+    variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
+  }
+
+  const resolveCol = (row, key, aliasList) => {
+    const lcAliases = aliasList.map(a => String(a).toLowerCase().trim())
+    for (const colKey of Object.keys(row)) {
+      const low = String(colKey || '').toLowerCase().trim()
+      if (lcAliases.includes(low)) return row[colKey]
+      // variant: order_id <-> order id
+      const v1 = low.replace(/_/g, ' ')
+      const v2 = low.replace(/\s+/g, '_')
+      const v3 = low.replace(/[^a-z0-9]/g, '')
+      if (lcAliases.includes(v1) || lcAliases.includes(v2) || lcAliases.includes(v3)) return row[colKey]
+    }
+    return undefined
+  }
+
+  for (const ofile of (allUploadedFiles || [])) {
+    if (ofile.role !== 'ORDER') continue
+    const { records: orecords, mapping: omapping } = ofile
+    if (!orecords || !omapping) continue
+    for (const row of orecords) {
+      const oid = resolveCol(row, 'orderId', ORDER_COLUMN_ALIASES.orderId)
+      if (!oid) continue
+      const normOid = normalizeOrderId(oid)
+      const pn = resolveCol(row, 'productName', ORDER_COLUMN_ALIASES.productName) || ''
+      const sku = resolveCol(row, 'sku', ORDER_COLUMN_ALIASES.sku) || '-'
+      const qtyRaw = resolveCol(row, 'quantity', ORDER_COLUMN_ALIASES.quantity)
+      const qty = qtyRaw !== undefined ? parseNumberUniversal(qtyRaw) || 1 : 1
+      const vari = resolveCol(row, 'variation', ORDER_COLUMN_ALIASES.variation) || ''
+      if (!orderProductMap.has(normOid)) orderProductMap.set(normOid, [])
+      orderProductMap.get(normOid).push({ name: String(pn).trim(), sku: String(sku).trim(), qty, variation: String(vari).trim(), originalOrderId: String(oid).trim() })
+    }
+  }
+  return orderProductMap
+}
+
+/**
+ * Kelompokkan produk berdasarkan SKU + OrderID agar setiap pesanan diproses terpisah.
+ * Produk dengan SKU sama dari order berbeda TIDAK digabung menjadi 1 baris.
+ * Produk dengan SKU sama dan orderId sama di-akumulasi qty-nya.
+ */
+function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles) {
+  const products = result.products || []
+  const byKey = {}
+
+  for (const p of products) {
+    const skuKey = p.sku && p.sku !== '-' ? `SKU::${p.sku}` : null
+    const normOid = p._normOrderId || (p.orderId ? normalizeOrderId(p.orderId) : '')
+    const key = skuKey
+      ? normOid ? `SKU::${skuKey}::ORDER::${normOid}` : `SKU::${skuKey}::ROW::${p.id}`
+      : (normOid ? `ORDER::${normOid}::ROW::${p.id}` : `ID::${p.id || normOid || 'row'}`)
+
+    if (!byKey[key]) {
+      byKey[key] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0, uniqueOrders: new Set() }
+    }
+    const acc = byKey[key]
+    acc.unitsSold += (p.unitsSold || 0)
+    acc.grossRevenue += (p.grossRevenue || 0)
+    acc.settlementAmount += (p.settlementAmount || 0)
+    acc.marketplaceFees += (p.marketplaceFees || 0)
+    acc.refunds += (p.refunds || 0)
+    if (normOid) acc.uniqueOrders.add(normOid)
+    if (p.uniqueOrders) {
+      for (const oid of p.uniqueOrders) acc.uniqueOrders.add(oid)
+    }
+    // Isi nama produk asli dari order data jika masih generic
+    if (hasOrderFiles && normOid && orderMap && orderMap.has(normOid)) {
+      const orderItems = orderMap.get(normOid)
+      const namedItem = orderItems.find(oi => oi.name && oi.name.trim() !== '')
+      if (namedItem && (!acc.name || acc.name === 'Produk Tanpa Nama' || acc.name.startsWith('Pesanan #'))) {
+        acc.name = namedItem.name
+      }
+      const skuItem = orderItems.find(oi => oi.sku && oi.sku !== '-')
+      if (skuItem && (!acc.sku || acc.sku === '-')) {
+        acc.sku = skuItem.sku
+      }
+    }
+  }
+
+  result.products = Object.values(byKey).map(p => ({
+    ...p,
+    uniqueOrders: Array.from(p.uniqueOrders || [])
+  }))
+}
+
 module.exports = {
   normalizeHeader,
   smartMapHeaders,
@@ -5712,7 +5828,9 @@ module.exports = {
   dispatchParseReport,
   getMarketplaceAliases,
   getMarketplaceColumnNames,
-  getMarketplaceNames
+  getMarketplaceNames,
+  normalizeOrderId,
+  buildOrderProductMap,
+  applyAutoMergeAndGrouping
 };
-
 

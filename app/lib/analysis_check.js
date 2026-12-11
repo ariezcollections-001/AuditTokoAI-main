@@ -537,18 +537,20 @@ function getTikTokColumnAliases() {
 
 function getTokopediaColumnAliases() {
   return {
-    orderId: ['no invoice', 'nomor invoice', 'order number'],
-    productName: ['nama produk', 'product name', 'produk tokopedia'],
-    sku: ['nomor sku', 'sku toko'],
-    settlementAmount: ['total pendapatan bersih', 'total pendapatan'],
-    shippingFee: ['ongkir pembeli', 'ongkos kirim'],
-    platformCommission: ['biaya komisi platform', 'biaya administrasi'],
+    orderId: ['no invoice', 'nomor invoice', 'order number', 'nomor pesanan', 'no. pesanan', 'invoice', 'order id', 'order number', 'order id tokopedia'],
+    productName: ['nama produk', 'product name', 'produk tokopedia', 'nama produk', 'product name', 'varian', 'variasi', 'variation', 'sku', 'nomor sku', 'seller sku', 'kode sku'],
+    sku: ['nomor sku', 'sku toko', 'nomor sku', 'kode sku', 'seller sku', 'kode sku'],
+    settlementAmount: ['total pendapatan bersih', 'total pendapatan', 'total penghasilan', 'total income', 'dana cair', 'total settlement', 'total settlement amount', 'total dana cair', 'net sales', 'net revenue', 'net income', 'pendapatan bersih', 'pendapatan toko', 'pendapatan marketplace', 'pendapatan toko', 'total diterima', 'diterima penjual', 'penerimaan', 'net settlement amount', 'saldo (rp)', 'saldo', 'omzet kotor', 'total omzet', 'gross sales', 'total penjualan', 'total pendapatan my', 'total penghasilan my', 'saldo penghasilan', 'pendapatan bersih toko'],
+    shippingFee: ['ongkir pembeli', 'ongkos kirim', 'biaya kirim', 'ongkir'],
+    platformCommission: ['biaya komisi platform', 'biaya administrasi', 'biaya layanan', 'admin fee'],
     affiliateCommission: [],
-    refund: ['dana dikembalikan'],
-    productPrice: ['harga jual (rp)'],
-    quantity: ['jumlah produk'],
-    buyerShipping: ['ongkir pembeli'],
-    resi: ['resi', 'tracking number']
+    refund: ['dana dikembalikan', 'pengembalian dana', 'refund'],
+    productPrice: ['harga jual (rp)', 'harga jual', 'harga satuan (rp)', 'harga satuan', 'harga awal', 'total harga produk', 'total penjualan', 'original price', 'gross amount'],
+    quantity: ['jumlah', 'kuantitas', 'jumlah produk', 'qty', 'quantity', 'jmlh', 'jml'],
+    buyerShipping: ['ongkir pembeli', 'ongkir', 'biaya kirim pembeli'],
+    resi: ['resi', 'tracking number'],
+    // Alias tambahan untuk mutasi saldo/keuangan Tokopedia
+    transactionType: ['tipe transaksi', 'jenis transaksi', 'keterangan', 'deskripsi', 'nominal (rp)', 'nominal', 'kredit (rp)', 'kredit', 'debit (rp)', 'debit', 'saldo (rp)', 'saldo', 'transaction type', 'description', 'amount']
   }
 }
 

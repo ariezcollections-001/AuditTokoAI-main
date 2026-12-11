@@ -111,6 +111,8 @@ _add('orderId', [
   'order id shopee', 'no. pesanan shopee', 'nomor pesanan shopee',
   // Alias Tokopedia (Order ID)
   'order id tokopedia', 'no. invoice tokopedia', 'nomor invoice tokopedia',
+  'no invoice', 'nomor invoice', 'invoice', 'nomor inv', 'no inv',
+  'nomor pesanan', 'no pesanan', 'order number', 'order no',
 ])
 
 // --- status (Status Pesanan / Order Status) ---
@@ -148,6 +150,7 @@ _add('sku', [
   'merchant sku', 'shop sku', 'lazada sku', 'tiktok sku', 'shopee sku', 'barcode',
   'ean', 'upc', 'kode gudang', 'kodebarang', 'product sku', 'item sku', 'kode varian',
   'variant sku', 'sku id', 'nomor sku', 'sku toko',
+  'nomor sku tokopedia', 'sku toko tokopedia',
   // Alias Blibli (Merchant SKU / Blibli SKU / SKU / Varian)
   'merchant sku blibli', 'blibli sku', 'sku', 'varian', 'variation', 'variant',
   // Alias Zalora (Seller SKU / Zalora SKU)
@@ -176,6 +179,7 @@ _add('productName', [
   'nama barang shopee', 'produk shopee', 'item shopee',
   // Alias Tokopedia (Nama Produk)
   'nama barang tokopedia', 'produk tokopedia', 'item tokopedia',
+  'nama produk tokopedia', 'tipe produk tokopedia', 'varian tokopedia',
   // Alias Blibli (Nama Produk)
   'nama barang blibli', 'produk blibli', 'item blibli',
 ])
@@ -219,7 +223,11 @@ _add('productPrice', [
   'harga satuan', 'harga satuan (rp)', 'unit price', 'item price',
   'total harga produk', 'total harga produk (rp)', 'total product price', 'gross amount',
   // Alias Zalora (Unit Price / Paid Price / Item Price)
-  'unit price zalora', 'paid price zalora', 'item price zalora'
+  'unit price zalora', 'paid price zalora', 'item price zalora',
+  // Alias Tokopedia (Harga Produk / Omzet Kotor)
+  'harga awal', 'harga jual (rp)', 'total penjualan (rp)',
+  'harga jual tokopedia', 'harga produk tokopedia', 'total penjualan tokopedia',
+  'diskon produk', 'diskon produk tokopedia',
 ])
 
 // --- settlementAmount (Dana Bersih Cair / Penghasilan) ---
@@ -255,6 +263,66 @@ _add('settlementAmount', [
   'total pendapatan tokopedia', 'total income tokopedia', 'settlement amount tokopedia',
   // Alias Blibli (Dana Cair / Settlement)
   'total dana diterima blibli', 'settlement amount blibli',
+])
+
+// --- discount (Diskon Produk / Potongan Harga) ---
+_add('discount', [
+  'diskon', 'diskon produk', 'diskon penjualan', 'potongan diskon', 'diskon nominal',
+  'diskon penjual', 'diskon seller', 'promo penjual', 'potongan harga',
+  'harga setelah diskon', 'nominal diskon', 'diskon produk tokopedia',
+  'diskon produk (rp)', 'total diskon produk', 'diskon dari penjual',
+  'diskon dari shopee', 'paket diskon', 'bundle deal discount',
+])
+
+// --- voucherCode (Kode Voucher / Kupon) ---
+_add('voucherCode', [
+  'kode voucher', 'voucher code', 'kode kupon', 'kupon kode', 'kode kupon toko',
+  'kode voucher toko', 'kode promo', 'kode voucher pembeli',
+])
+
+// --- voucherType (Jenis Voucher / Tipe Kupon) ---
+_add('voucherType', [
+  'jenis kupon', 'jenis kupon toko', 'tipe voucher', 'tipe kupon', 'voucher type',
+  'jenis voucher', 'jenis voucher toko',
+])
+
+// --- buyer (Nama Pembeli / Pelanggan) ---
+_add('buyer', [
+  'nama pembeli', 'nama pelanggan', 'pembeli', 'customer', 'buyer',
+  'nama customer', 'nama pembeli tokopedia',
+])
+
+// --- recipient (Nama Penerima) ---
+_add('recipient', [
+  'nama penerima', 'penerima', 'recipient', 'nama penerima tokopedia',
+])
+
+// --- address (Alamat Pengiriman) ---
+_add('address', [
+  'alamat pengiriman', 'alamat', 'alamat lengkap', 'alamat tujuan',
+  'alamat penerima', 'alamat pembeli',
+])
+
+// --- city (Kota) ---
+_add('city', [
+  'kota', 'kabupaten', 'kota pembeli', 'kota penerima', 'city',
+])
+
+// --- province (Provinsi) ---
+_add('province', [
+  'provinsi', 'provinsi pembeli', 'provinsi penerima', 'province',
+])
+
+// --- courier (Nama Kurir / Ekspedisi) ---
+_add('courier', [
+  'nama kurir', 'kurir', 'ekspedisi', 'jasa kirim', 'courier',
+  'nama kurir tokopedia', 'jasa pengiriman',
+])
+
+// --- variation (Tipe Produk / Varian) ---
+_add('variation', [
+  'tipe produk', 'varian', 'variasi', 'variation', 'variant', 'opsi',
+  'option', 'sku variasi', 'varian produk', 'tipe produk tokopedia',
 ])
 
 // --- orderDate (Tanggal / Waktu Pesanan) ---
@@ -726,6 +794,56 @@ const ROOT_RULES = {
     kind: 'any',
     words: ['type', 'transaction type', 'order type', 'jenis transaksi', 'jenis pesanan', 'tipe transaksi'],
     score: 90
+  },
+  discount: {
+    kind: 'any',
+    words: ['diskon', 'discount', 'potongan diskon', 'potongan harga'],
+    score: 90
+  },
+  buyer: {
+    kind: 'any',
+    words: ['pembeli', 'buyer', 'customer', 'pelanggan'],
+    score: 90
+  },
+  recipient: {
+    kind: 'any',
+    words: ['penerima', 'recipient'],
+    score: 90
+  },
+  address: {
+    kind: 'any',
+    words: ['alamat', 'address'],
+    score: 90
+  },
+  city: {
+    kind: 'any',
+    words: ['kota', 'city', 'kabupaten'],
+    score: 90
+  },
+  province: {
+    kind: 'any',
+    words: ['provinsi', 'province'],
+    score: 90
+  },
+  courier: {
+    kind: 'any',
+    words: ['kurir', 'courier', 'ekspedisi', 'jasa kirim'],
+    score: 90
+  },
+  variation: {
+    kind: 'any',
+    words: ['varian', 'variasi', 'variation', 'variant', 'tipe produk'],
+    score: 90
+  },
+  voucherCode: {
+    kind: 'any',
+    words: ['kode voucher', 'voucher code', 'kode kupon', 'kode promo'],
+    score: 90
+  },
+  voucherType: {
+    kind: 'any',
+    words: ['jenis voucher', 'jenis kupon', 'tipe voucher', 'tipe kupon'],
+    score: 90
   }
 }
 
@@ -746,14 +864,50 @@ function scoreRootRule(text, rule) {
   return matched ? rule.score : 0
 }
 
-// ---------- 7. Gabungan kamus semua marketplace ----------
+// ---------- 7. Gabungan kamus semua marketplace (Strict Platform Namespace) ----------
+
+// Kata kunci khusus marketplace yang digunakan untuk mendeteksi alias milik marketplace tertentu.
+// Alias yang mengandung kata kunci ini hanya berlaku untuk marketplace tersebut.
+// Alias tanpa kata kunci marketplace dianggap "generic" dan berlaku untuk semua marketplace.
+const MARKETPLACE_KEYWORDS = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'blibli', 'zalora']
+
+/**
+ * Deteksi apakah alias milik marketplace tertentu.
+ * Mengembalikan nama marketplace jika alias mengandung kata kunci marketplace,
+ * null jika alias generic (tidak terbagi marketplace).
+ */
+function detectAliasMarketplace(alias) {
+  const a = String(alias).toLowerCase()
+  for (const mp of MARKETPLACE_KEYWORDS) {
+    if (a.includes(mp)) return mp
+  }
+  return null
+}
+
+/**
+ * Bangun kamus alias yang difilter berdasarkan namespace marketplace (Strict Platform Namespace).
+ * Ketika marketplace spesifik (mis. 'shopee'), HANYA gunakan alias milik marketplace tersebut
+ * beserta alias generic. Jangan campurkan alias Tokopedia/TikTok/Lazada/Blibli/Zalora saat memetakan Shopee.
+ *
+ * @param {string} marketplace - 'auto' | 'shopee' | 'tokopedia' | 'tiktok' | 'lazada' | 'blibli' | 'zalora'
+ * @returns {Object} Kamus alias per field (orderId, productName, sku, dll.)
+ */
 function buildMergedAliases(marketplace = 'auto') {
-  // Kamus ALIASES sudah berisi seluruh variasi semua marketplace, sehingga
-  // digunakan untuk semua mode (auto maupun spesifik) agar pencocokan
-  // lintas marketplace selalu aktif.
   const merged = {}
+  const targetMp = marketplace && marketplace !== 'auto' ? String(marketplace).toLowerCase() : null
+
   for (const [key, list] of Object.entries(ALIASES)) {
-    merged[key] = [...list]
+    merged[key] = []
+    for (const alias of list) {
+      const aMp = detectAliasMarketplace(alias)
+      // Include alias jika:
+      // 1. Generic (tidak ada kata kunci marketplace), atau
+      // 2. Milik marketplace target yang sama
+      // Exclude jika milik marketplace lain (cross-marketplace contamination)
+      if (!aMp || (targetMp && aMp === targetMp)) {
+        merged[key].push(alias)
+      }
+    }
   }
   return merged
 }

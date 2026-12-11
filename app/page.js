@@ -10,7 +10,7 @@ import ResultsSection from './components/ResultsSection'
 import Footer from './components/Footer'
 import AuditHistoryList from './components/AuditHistoryList'
 import AiChatWidget from './components/AiChatWidget'
-import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport, parseNumberUniversal } from './lib/analysis.cjs'
+import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport, parseNumberUniversal, applyAutoMergeAndGrouping, buildOrderProductMap, normalizeOrderId } from './lib/analysis.cjs'
 import {
   idbSave,
   idbLoad,
@@ -1011,12 +1011,19 @@ export default function Home() {
             const sampleOrderIds = Object.keys(orderProductMap).slice(0, 3)
             console.log('[DEBUG MERGE] sample settlement orderIds:', sampleSettlementIds, '| sample ORDER keys:', sampleOrderIds)
 
+            console.log('[AUDIT DEBUG]', { sampleRecord: records?.[0] || null, orderMapSize: Object.keys(orderProductMap || {}).length || 0, sampleOrderMapEntry: orderProductMap ? Object.entries(orderProductMap || {})[0] : null })
             const bySku = {}
             for (const p of mergedProducts) {
+              // Jika SKU valid, kelompokkan per SKU (akumulasi qty dari beberapa pesanan)
+              // Jika SKU kosong/'-', gunakan orderId sebagai groupKey agar setiap pesanan
+              // tetap terpisah (TIDAK digabung menjadi 1 baris)
               const skuKey = p.sku && p.sku !== '-' ? p.sku : null
               const nameKey = p.name ? String(p.name).trim() : ''
               const variKey = p.variation ? String(p.variation).trim() : ''
-              const key = skuKey || `${nameKey}|||${variKey}`
+              const normOid = p._normOrderId || (p.orderId ? normalizeOrderId(p.orderId) : '')
+              const key = skuKey
+                ? normOid ? `SKU::${skuKey}::ORDER::${normOid}` : `SKU::${skuKey}::ROW::${p.id}`
+                : (normOid ? `ORDER::${normOid}::ROW::${p.id}` : `ID::${p.id || normOid || 'row'}`)
               if (!bySku[key]) {
                 bySku[key] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0 }
               }
@@ -1155,6 +1162,16 @@ export default function Home() {
           if (requiredConfidenceBelowThreshold) {
             throw new Error('ZERO_SAFETY_TRIGGERED')
           }
+        }
+
+        // === Apply Auto-Merge & Grouping for Shopee (single-file & multi-file) ===
+        // Ensures products are grouped by SKU and matched against orderProductMap
+        // (from Shopee_Order_all / All Orders file) so each product shows on its own row.
+        try {
+          const orderMap = buildOrderProductMap(allUploadedFiles || [], effectiveMarketplace || 'shopee');
+          applyAutoMergeAndGrouping(result, orderMap, !!orderMap && orderMap.size > 0);
+        } catch (e) {
+          console.warn('[AUTO-MERGE] applyAutoMergeAndGrouping skipped:', e.message);
         }
 
         setAnalysisResult(normalizeAnalysisResult(result))

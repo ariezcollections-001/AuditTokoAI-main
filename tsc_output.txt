@@ -1,4 +1,0 @@
-app/components/ResultsSection.js(25,11): error TS8006: 'interface' declarations can only be used in TypeScript files.
-app/components/ResultsSection.js(892,60): error TS8010: Type annotations can only be used in TypeScript files.
-app/components/ResultsSection.js(921,38): error TS8010: Type annotations can only be used in TypeScript files.
-app/components/ResultsSection.js(947,44): error TS8010: Type annotations can only be used in TypeScript files.

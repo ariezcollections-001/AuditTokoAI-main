@@ -1,12 +1,14 @@
 'use client'
 
 import { useMemo } from 'react'
-import { formatRupiah, formatPercent, calculateRecommendedPrice } from '../lib/analysis.cjs'
+import { formatRupiah, formatPercent, calculateRecommendedPrice, normalizeOrderId } from '../lib/analysis.cjs'
 import { AlertTriangle, Truck, Lock } from 'lucide-react'
 
 /**
  * @typedef {Object} Product
  * @property {string | number} id
+ * @property {string | number} orderId
+ * @property {string} sku
  * @property {string} name
  * @property {number} unitsSold
  * @property {number} orders
@@ -49,6 +51,7 @@ import { AlertTriangle, Truck, Lock } from 'lucide-react'
  * @param {number} props.feeRatio
  * @param {Record<string, number>} props.packingCostPerProduct
  * @param {boolean} props.zoomed
+ * @param {Record<string, string>} props.orderNameLookup
  */
 export default function ProfitLeakTable({
   products,
@@ -59,7 +62,40 @@ export default function ProfitLeakTable({
   feeRatio = 0.1,
   packingCostPerProduct = {},
   zoomed = false,
+  orderNameLookup = {},
 }) {
+  // Deteksi nama fallback generik yang harus diganti dengan nama asli dari orderNameLookup
+  /**
+   * @param {string} name
+   */
+  const isGenericProductNamePL = (name) => {
+    if (!name || String(name).trim() === '') return true
+    const n = String(name).trim()
+    if (n.startsWith('Pesanan #')) return true
+    if (n === 'Produk Tanpa Nama') return true
+    if (n.startsWith('Dana Penjualan Pesanan')) return true
+    if (n.startsWith('Dana Penjualan')) return true
+    if (/^(INV|ORDER|INVOICE|NO\.?\s*INV|#)[\w\-]+$/i.test(n)) return true
+    // Nama yang berupa angka nominal (0, 100000, 120000, dll) bukan nama produk asli
+    if (/^\d[\d.,]*$/.test(n)) return true
+    return false
+  }
+
+  /**
+   * @param {Product} p
+   */
+  const resolveProductNamePL = (p) => {
+    if (!p) return 'Produk Tanpa Nama'
+    const name = String(p.name || '').trim()
+    const oid = normalizeOrderId(p.orderId || '')
+    const sku = String(p.sku || '').trim()
+    if (isGenericProductNamePL(name)) {
+      if (oid && orderNameLookup[`oid:${oid}`]) return orderNameLookup[`oid:${oid}`]
+      if (sku && sku !== '-' && orderNameLookup[`sku:${sku}`]) return orderNameLookup[`sku:${sku}`]
+    }
+    return name || 'Produk Tanpa Nama'
+  }
+
   // Hitung ulang laba/rugi per produk dan harga jual baru sesuai biaya packing terbaru
   const recompute = useMemo(() => {
     /**
@@ -211,8 +247,9 @@ export default function ProfitLeakTable({
       return (
         <tr key={row.id}>
           {/* Kolom 1: Produk */}
+          <td className="px-4 py-3">{row.sku || "-"}</td>
           <td className="px-4 py-3">
-            <div className="font-medium text-gray-900">{row.name}</div>
+            <div className="font-medium text-gray-900">{resolveProductNamePL(row)}</div>
             <div className="text-xs text-gray-500">Terjual: {units} pcs</div>
           </td>
           {/* Kolom 2: Harga Jual Lama */}
@@ -367,6 +404,7 @@ export default function ProfitLeakTable({
                   <table className="w-full text-sm">
                     <thead className="sticky top-0 z-20 bg-amber-50 border-b border-amber-200">
                       <tr>
+                        <th className="px-4 py-3 text-left text-xs font-semibold text-amber-700 uppercase">SKU</th>
                         <th className="px-4 py-3 text-left text-xs font-semibold text-amber-700 uppercase">Produk</th>
                         <th className="px-4 py-3 text-right text-xs font-semibold text-amber-700 uppercase">Harga Jual Lama</th>
                         <th className="px-4 py-3 text-right text-xs font-semibold text-amber-700 uppercase">Potongan Marketplace</th>
