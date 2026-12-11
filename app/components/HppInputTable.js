@@ -549,10 +549,7 @@ function HppInputTable({
                   // Jangan jumlahkan refundAmount + returnCost/lostFeeAmount karena
                   // keduanya bisa merujuk pada nilai yang sama (biaya hangus ongkir
                   // = nominal refund), sehingga total akan 2× lipat.
-                  const totalDeduction = Math.max(
-                    Number(r.refundAmount || 0),
-                    Number(r.returnCost || r.lostFeeAmount || 0)
-                  )
+                  const totalDeduction = Number(r.returnCost || r.lostFeeAmount || 0)
                   return (
                     <tr key={`${r.orderId}-${r.productName}-${r.sku}`} className="bg-white/50">
                       <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium truncate max-w-[200px]">
@@ -573,12 +570,9 @@ function HppInputTable({
                   <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={4}>Total Retur</td><td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
                     -{formatRupiah(
                       returnedOrders.reduce(
-                        (acc, r) => acc + Math.max(
-                          Number(r.refundAmount || 0),
-                          Number(r.returnCost || r.lostFeeAmount || 0)
-                        ),
-                        0
-                      )
+                      (acc, r) => acc + Number(r.returnCost || r.lostFeeAmount || 0),
+                      0
+                    )
                     )}
                   </td>
                 </tr>
