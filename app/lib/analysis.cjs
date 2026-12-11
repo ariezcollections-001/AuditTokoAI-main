@@ -1820,7 +1820,7 @@ initShopeeDeductionColumns()
     { key: 'tiktokPaymentFee', label: 'Payment fee' },
     { key: 'tiktokAffiliateCommission', label: 'Affiliate commission' },
     { key: 'tiktokAffiliatePartnerCommission', label: 'Affiliate partner commission' },
-    { key: 'tiktokDynamicCommission', label: 'Dynamic commission' },
+    { key: 'tiktokDynamicCommission', label: 'Komisi Dinamis' },
     { key: 'tiktokSFPServiceFee', label: 'SFP service fee' },
     { key: 'tiktokCashbackServiceFee', label: 'Cashback service fee' },
     { key: 'tiktokLiveSpecialsServiceFee', label: 'Live Specials service fee' },

@@ -29,6 +29,8 @@ const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000 // 24 jam penuh
 const ENGINE_VERSION = 'v4.2-tiktok-balance-aktif' // Bump untuk invalidate cache riwayat lama (perbaikan perhitungan TikTok Shop balance)
 const HISTORY_CACHE_TTL = 5000 // 5 detik cache untuk getValidHistory
+const INPUT_STATE_KEY = (fileName) => `audit_input_state_${fileName || 'default'}`
+const INPUT_STATE_LATEST_KEY = 'audit_input_state_latest'
 
 const IS_CLIENT = typeof window !== 'undefined'
 
@@ -333,6 +335,42 @@ export default function Home() {
           } else if (parsed.expiresAt && now >= parsed.expiresAt) {
             await idbRemove(SESSION_PROGRESS_KEY)
           }
+        } else {
+          // Fallback: coba restore dari localStorage jika IndexedDB kosong.
+          // Coba kunci latest dulu, lalu scan semua kunci audit_input_state_* jika latest kosong.
+          let restored = false
+          try {
+            const lsLatest = localStorage.getItem(INPUT_STATE_LATEST_KEY)
+            if (lsLatest) {
+              const parsed = JSON.parse(lsLatest)
+              setHppInputs(parsed.hppInputs || {})
+              setPackingCost(parsed.packingCost || 2000)
+              setPackingCostPerProduct(parsed.packingCostPerProduct || {})
+              setAdCost(parsed.adCost || 0)
+              setTargetProfit(parsed.targetProfit || 0.15)
+              restored = true
+            }
+          } catch {}
+          if (!restored) {
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i)
+                if (k && k.startsWith('audit_input_state_')) {
+                  const ls = localStorage.getItem(k)
+                  if (ls) {
+                    const parsed = JSON.parse(ls)
+                    setHppInputs(parsed.hppInputs || {})
+                    setPackingCost(parsed.packingCost || 2000)
+                    setPackingCostPerProduct(parsed.packingCostPerProduct || {})
+                    setAdCost(parsed.adCost || 0)
+                    setTargetProfit(parsed.targetProfit || 0.15)
+                    restored = true
+                    break
+                  }
+                }
+              }
+            } catch {}
+          }
         }
       } catch {}
     })()
@@ -388,6 +426,41 @@ export default function Home() {
       if (saveProgressRef.current) clearTimeout(saveProgressRef.current)
     }
   }, [hppInputs, packingCost, packingCostPerProduct, adCost, targetProfit, unlocked, paid, isAlreadyPaid])
+
+  // Simpan progres sesi ke localStorage sebagai anti-reset saat refresh (F5)
+  useEffect(() => {
+    if (!IS_CLIENT) return
+    const state = {
+      hppInputs,
+      packingCost,
+      packingCostPerProduct,
+      adCost,
+      targetProfit,
+    }
+    const key = INPUT_STATE_KEY(fileData?.fileName)
+    try {
+      localStorage.setItem(key, JSON.stringify(state))
+      // Simpan juga ke kunci latest agar dapat dipulihkan meski fileName belum diketahui pada mount
+      localStorage.setItem(INPUT_STATE_LATEST_KEY, JSON.stringify(state))
+    } catch {}
+  }, [hppInputs, packingCost, packingCostPerProduct, adCost, targetProfit, fileData?.fileName])
+
+  // Restore input state dari localStorage saat fileName laporan aktif tersedia
+  useEffect(() => {
+    if (!IS_CLIENT || !fileData?.fileName) return
+    const key = INPUT_STATE_KEY(fileData.fileName)
+    try {
+      const ls = localStorage.getItem(key)
+      if (ls) {
+        const parsed = JSON.parse(ls)
+        setHppInputs(parsed.hppInputs || {})
+        setPackingCost(parsed.packingCost || 2000)
+        setPackingCostPerProduct(parsed.packingCostPerProduct || {})
+        setAdCost(parsed.adCost || 0)
+        setTargetProfit(parsed.targetProfit || 0.15)
+      }
+    } catch {}
+  }, [fileData?.fileName])
 
   // Simpan packingCost ke history aktif saat berubah (dengan preservasi createdAt/expiresAt)
   useEffect(() => {
@@ -1848,6 +1921,14 @@ export default function Home() {
     setPackingCost(nextPackingCost)
     setPackingCostPerProduct(nextPackingCostPerProduct)
     setAdCost(nextAdCost)
+
+    // Hapus localStorage anti-reset saat user menekan Reset Semua ke 0
+    if (IS_CLIENT) {
+      try {
+        localStorage.removeItem(INPUT_STATE_KEY(fileData?.fileName))
+        localStorage.removeItem(INPUT_STATE_LATEST_KEY)
+      } catch {}
+    }
 
     // Simpan ke IndexedDB
     const now = Date.now()

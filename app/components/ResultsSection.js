@@ -75,6 +75,8 @@ import {
   Maximize2,
   Minimize2,
   Truck,
+  Info,
+  CheckCircle2,
 } from 'lucide-react'
 import { formatRupiah, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
 import { idbSave, idbLoad, idbRemove } from '../lib/idb'
@@ -569,7 +571,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v4.5-tiktok-returfix
+              v4.6-persist-final
             </span>
           </p>
         </div>
@@ -1204,7 +1206,7 @@ const borderGlowStyle = `
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">
-                âœ“ Terbuka
+                <CheckCircle2 className="w-3 h-3" /> Terbuka
               </span>
             </div>
           </div>
@@ -1245,7 +1247,7 @@ const borderGlowStyle = `
             <div className="bg-white rounded-2xl p-8 md:p-12 shadow-2xl border border-emerald-100 w-full max-w-md mx-4 transform transition-all duration-300 scale-100">
               <div className="flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center">
-                  <span className="text-2xl">âœ“</span>
+                  <CheckCircle2 className="text-2xl text-emerald-600" />
                 </div>
                 <div className="space-y-2">
                   <p className="text-lg font-semibold text-slate-900">Pembayaran Berhasil!</p>
@@ -1271,7 +1273,7 @@ const borderGlowStyle = `
             <div className="bg-white rounded-2xl p-6 md:p-8 shadow-2xl border border-blue-200 w-full max-w-md mx-4 transform transition-all duration-200 scale-100">
               <div className="flex items-start gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 text-xl">
-                  â„¹ï¸
+                  <Info />
                 </div>
                 <div>
                   <h3 className="text-xl font-bold text-gray-900 mb-1">Konfirmasi Kecocokan Data Sebelum Pembayaran</h3>
