@@ -546,7 +546,18 @@ export default function Home() {
         setFileData({ fileName, headers, records, mapping, adjustmentRows: adjustmentRows || [] })
         setDetectedFormat(marketplace === 'auto' ? 'Terdeteksi Otomatis' : marketplace)
         console.log(`[TIKTOK DEBUG] page.js handleFileProcessed: marketplace=${marketplace}, records=${records?.length || 0}, headers=${headers?.length || 0}, adjustmentRows=${adjustmentRows?.length || 0}, mapping.orderId=${mapping?.orderId}, mapping.productName=${mapping?.productName}, mapping.settlementAmount=${mapping?.settlementAmount}`)
-        const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost, adjustmentRows)
+        // === Bangun orderProductMap SEBELUM dispatchParseReport agar parser
+        //   nativeParseShopee dapat mencari harga produk dari file Order
+        //   untuk baris retur/batal dan membagi pesanan multi-SKU ===
+        const orderMapBuilt = buildOrderProductMap(allUploadedFiles || [], effectiveMarketplace || 'shopee')
+        const orderProductMap = {}
+        if (orderMapBuilt && orderMapBuilt.size > 0) {
+          for (const [key, val] of orderMapBuilt) {
+            orderProductMap[key] = val
+          }
+        }
+
+        const result = dispatchParseReport(records, mapping, headers, nextHpp, targetProfit, nextPackingCost, nextPackingCostPerProduct, nextAdCost, adjustmentRows, orderProductMap)
         console.log(`[TIKTOK DEBUG] page.js dispatchParseReport result: products=${result.products?.length || 0}, totalGross=${result.summary?.totalGross || 0}, totalSettlement=${result.summary?.settlementAmount || 0}, deductionBreakdown=${JSON.stringify(result.summary?.deductionBreakdown || [])}`)
 
         // === Auto-Merge: SETTLEMENT + ORDER (multi-file) ===

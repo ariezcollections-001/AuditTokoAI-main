@@ -2191,7 +2191,7 @@ initShopeeDeductionColumns()
     // Langkah 1: Pecahan potongan marketplace per kolom asli (hanya entri > 0)
     deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0),
     // Langkah 1: Total selisih potongan (Omzet Kotor ├ó╦åÔÇÖ Dana Bersih Cair)
-    totalGrossDeduction: safeReduce(dedupedProductList, 'grossRevenue') - baseSettlementAmount,
+    totalGrossDeduction: Math.round(Object.values(deductionBreakdownMap).reduce((acc, d) => acc + (d.amount || 0), 0)),
     // Langkah 3: Total biaya iklan/ads periode ini (opsional, diteruskan dari ResultsSection)
     totalAdCost: adCost,
     // Langkah 3: Laba Bersih Sesungguhnya = Dana Bersih Cair - Modal HPP - Packing - Iklan

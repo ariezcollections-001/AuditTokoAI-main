@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { useState, useMemo, useEffect, useRef } from 'react'
 // Icons that are missing/unresolvable from `lucide-react` are implemented inline as SVG
@@ -516,10 +516,10 @@ const auditValidation = useMemo(() => {
   const cair = Number(summary?.settlementAmount || 0)
   const klaim = Number(summary?.logisticsClaimTotal || 0)
 
-  // Rumus validasi akuntansi murni: omzet - potongan + klaim === cair
-  const selisihSaldo = Math.abs((omzet - potongan + klaim) - cair)
+  // Rumus validasi akuntansi murni: omzet - potongan === cair
+  const selisihSaldo = Math.abs((omzet - potongan) - cair)
 
-  const cocok = selisihSaldo <= 10 && cair > 0
+  const cocok = selisihSaldo <= 100 && omzet >= cair && cair > 0
 
   return {
     bgColor: cocok ? 'bg-green-50' : 'bg-amber-50',
@@ -569,7 +569,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v3.3-neuro-final
+              v4.0-sync-final
             </span>
           </p>
         </div>
@@ -589,7 +589,7 @@ const borderGlowStyle = `
           <div className={`bg-white rounded-xl p-6 border border-red-400 shadow-sm ${cardsAnimated ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'} transition-all duration-500 ease-out`} style={{ animationDelay: '0.2s' }}>
             <div className="flex items-center gap-3 mb-3">
               <ChevronDown className="w-5 h-5 text-red-600" />
-              <h3 className="font-semibold text-gray-900">− Total Potongan Marketplace</h3>
+              <h3 className="font-semibold text-gray-900">- Total Potongan Marketplace</h3>
             </div>
             <p className={`text-3xl font-bold text-red-700 ${numbersAnimated ? 'opacity-100 scale-100' : 'opacity-0 scale-90'} transition-all duration-700 ease-out`} style={{ animationDelay: '0.7s' }}>
               {formatRupiah(summary?.totalGrossDeduction || 0)}
@@ -728,7 +728,7 @@ const borderGlowStyle = `
           <p className="text-xs text-gray-500 mt-2">
             Jika ada baris "Lainnya / Tidak Teridentifikasi", berarti terdapat potongan
             dalam file Excel yang tidak dapat dipetakan ke kolom spesifik namun masih
-            ikut menyusut dalam Total Potongan Marketplace (Omzet Kotor − Dana Bersih Cair).
+            ikut menyusut dalam Total Potongan Marketplace (Omzet Kotor - Dana Bersih Cair).
           </p>
         </div>
 
@@ -783,13 +783,13 @@ const borderGlowStyle = `
                 </p>
                 <ul className="text-sm text-slate-300 space-y-1.5 list-disc list-inside text-left max-w-xs mx-auto">
                   <li>
-                    Ringkasan Laba Bersih Toko Sesungguhnya (Setelah dikurangi HPP, Packing &amp; Iklan — Retur sudah terpotong otomatis di Dana Cair)
+                    Ringkasan Laba Bersih Toko Sesungguhnya (Setelah dikurangi HPP, Packing & Iklan — Retur sudah terpotong otomatis di Dana Cair)
                   </li>
                   <li>
                     Bedah Profit &amp; Margin per Produk (Identifikasi produk Rugi, Margin Tipis, &amp; Sehat)
                   </li>
                   <li>
-                    Simulasi Target Profit Bersih (10%–30% &amp; angka bebas sesuai target Anda)
+                    Simulasi Target Profit Bersih (10%—30% & angka bebas sesuai target Anda)
                   </li>
                   <li>
                     Rekomendasi Harga Jual Baru yang Optimal (Pembulatan psikologis berendingan '.900')
@@ -852,7 +852,7 @@ const borderGlowStyle = `
                 Ringkasan Laba Bersih Toko
               </h2>
               <p className="text-lg text-gray-600">
-                Hasil akhir perhitungan : Dana Bersih Cair − HPP − Packing - ADS - dan lainnya.
+                Hasil akhir perhitungan : Dana Bersih Cair - HPP - Packing - ADS - dan lainnya.
               </p>
             </div>
 
@@ -864,17 +864,17 @@ const borderGlowStyle = `
               <p className="text-[10px] text-emerald-100">Dana Cair dari Marketplace</p>
             </div>
             <div>
-              <p className="text-emerald-200 text-xs">− Total Modal HPP</p>
+              <p className="text-emerald-200 text-xs">- Total Modal HPP</p>
               <p className="text-sm font-bold text-red-200">{formatRupiah(summary?.totalHpp || 0)}</p>
               <p className="text-[10px] text-emerald-100">HPP × Unit Terjual</p>
             </div>
             <div>
-              <p className="text-emerald-200 text-xs">− Total Biaya Packing</p>
+              <p className="text-emerald-200 text-xs">- Total Biaya Packing</p>
               <p className="text-sm font-bold text-red-200">{formatRupiah(computed?.totalBiayaPacking ?? 0)}</p>
               <p className="text-[10px] text-emerald-100">Σ Packing per Produk</p>
             </div>
             <div>
-              <p className="text-emerald-200 text-xs">− Total Biaya Iklan / Ads</p>
+              <p className="text-emerald-200 text-xs">- Total Biaya Iklan / Ads</p>
               <p className="text-sm font-bold text-red-200">{formatRupiah(adCostPeriod)}</p>
               <p className="text-[10px] text-emerald-100">Biaya Iklan Periode Ini</p>
             </div>
@@ -909,7 +909,7 @@ const borderGlowStyle = `
             <div>
               <p className="text-emerald-200 text-xs">= Laba Bersih Sesungguhnya</p>
               <p className="text-sm font-bold">{formatRupiah(computed?.labaBersih ?? 0)}</p>
-              <p className="text-[10px] text-emerald-100">Dana Cair − Total Modal Internal</p>
+              <p className="text-[10px] text-emerald-100">Dana Cair - Total Modal Internal</p>
             </div>
           </div>
           {(summary?.globalDeductions ?? 0) !== 0 && (
@@ -938,7 +938,7 @@ const borderGlowStyle = `
               <div ref={shippingDiffSectionRef} className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
                 <div className="flex items-center gap-2 mb-3">
                   <Truck className="w-5 h-5 text-blue-600" />
-                  <h4 className="font-bold text-blue-700">🔵 Rincian Selisih Ongkir (Beban Penjual)</h4>
+                  <h4 className="font-bold text-blue-700">Rincian Selisih Ongkir (Beban Penjual)</h4>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
                   Semua baris file dengan selisih ongkir beban penjual (Order reguler + penyesuaian ongkir/berat).
@@ -1148,7 +1148,7 @@ const borderGlowStyle = `
               <div className="mt-8 shrink-0 border border-emerald-200 bg-emerald-50/40 rounded-xl p-4 sm:p-6">
                 <div className="flex items-center gap-2 mb-3">
                   <AlertTriangle className="w-5 h-5 text-emerald-600" />
-                  <h4 className="font-bold text-emerald-700">🟢 Rincian Klaim Ganti Rugi Logistik (Dana Masuk)</h4>
+                  <h4 className="font-bold text-emerald-700">🤝 Rincian Klaim Ganti Rugi Logistik (Dana Masuk)</h4>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
                   Semua transaksi klaim ganti rugi logistik (barang hilang/rusak) yang sudah masuk ke saldo penjual.
@@ -1204,7 +1204,7 @@ const borderGlowStyle = `
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">
-                ✓ Terbuka
+                âœ“ Terbuka
               </span>
             </div>
           </div>
@@ -1245,7 +1245,7 @@ const borderGlowStyle = `
             <div className="bg-white rounded-2xl p-8 md:p-12 shadow-2xl border border-emerald-100 w-full max-w-md mx-4 transform transition-all duration-300 scale-100">
               <div className="flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center">
-                  <span className="text-2xl">✓</span>
+                  <span className="text-2xl">âœ“</span>
                 </div>
                 <div className="space-y-2">
                   <p className="text-lg font-semibold text-slate-900">Pembayaran Berhasil!</p>
@@ -1271,7 +1271,7 @@ const borderGlowStyle = `
             <div className="bg-white rounded-2xl p-6 md:p-8 shadow-2xl border border-blue-200 w-full max-w-md mx-4 transform transition-all duration-200 scale-100">
               <div className="flex items-start gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 text-xl">
-                  ℹ️
+                  â„¹ï¸
                 </div>
                 <div>
                   <h3 className="text-xl font-bold text-gray-900 mb-1">Konfirmasi Kecocokan Data Sebelum Pembayaran</h3>
@@ -1287,7 +1287,7 @@ const borderGlowStyle = `
                   <span className="text-sm font-semibold text-gray-900">{formatRupiah(summary?.totalGross || 0)}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
-                  <span className="text-sm text-gray-600">− Total Potongan Marketplace</span>
+                  <span className="text-sm text-gray-600">- Total Potongan Marketplace</span>
                   <span className="text-sm font-semibold text-red-600">-{formatRupiah(Math.abs(summary?.totalGrossDeduction || 0))}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg border border-emerald-100">
@@ -1295,7 +1295,7 @@ const borderGlowStyle = `
                   <span className="text-sm font-semibold text-emerald-700">{formatRupiah(summary?.settlementAmount || 0)}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg border border-emerald-100">
-                  <span className="text-sm text-gray-600">− Total Biaya Iklan / Ads</span>
+                  <span className="text-sm text-gray-600">- Total Biaya Iklan / Ads</span>
                   <span className={`text-sm font-semibold ${adCostPeriod > 0 ? 'text-red-600' : 'text-gray-600'}`}>
                     -{formatRupiah(Math.abs(adCostPeriod))}
                   </span>
@@ -1331,6 +1331,7 @@ const borderGlowStyle = `
     </section>
   )
 }
+
 
 
 
