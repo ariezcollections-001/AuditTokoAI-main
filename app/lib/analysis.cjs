@@ -69,6 +69,7 @@ const STRICT_DEDUCTION_BLACKLIST = [
   // Retur/Klaim & Metadata
   'refund amount', 'lost / damaged claim',
   'customer refund',
+  'refund of seller discounts',
   'order no', 'order id', 'order/adjustment id', 'sku', 'quantity', 'status', 'date',
   // Kolom teks/kode (bukan nominal): jangan pernah diekstrak sebagai potongan biaya
   'kode voucher', 'voucher code', 'nama kurir', 'jasa kirim',
@@ -187,7 +188,23 @@ function reconcileDeductionBreakdown(deductionBreakdownMap, totalDeduction, rows
         const headerKey = String(header || '').toLowerCase()
         if (usedLabels.has(headerKey)) continue
         if (excludedSet.has(String(header).toLowerCase())) continue
-        if (!shouldIncludeAsDeduction(header)) continue
+        // Rekonsiliasi: tangkap SETIAP kolom sisa yang bernilai non-nol dan bukan
+        // kolom omzet/metadata (blacklist), agar "Lainnya / Tidak Teridentifikasi"
+        // menyentuh Rp 0 sesuai file asli. Tidak menggunakan shouldIncludeAsDeduction
+        // di sini karena fungsi itu terlalu ketat (wajib cocok keyword kosakata)
+        // dan akan membiarkan kolom biaya asli Excel yang tidak cocok keyword
+        // tetap menjadi selisih tidak teridentifikasi.
+        const hLower = String(header || '').toLowerCase().trim()
+        const isShippingBl = hLower === 'shipping fee paid by buyer' || hLower === 'shipping fee subsidy' || hLower === 'shipping fee charged by logistics'
+        let isBlacklisted = false
+        for (const bl of STRICT_DEDUCTION_BLACKLIST) {
+          const blLower = String(bl).toLowerCase()
+          if (isShippingBl) { if (hLower === blLower) { isBlacklisted = true; break } }
+          else if (hLower === blLower || hLower.includes(blLower)) { isBlacklisted = true; break }
+        }
+        if (isBlacklisted) continue
+        // Skip kolom metadata identitas transaksi (bukan biaya)
+        if (/^(order ?id|orderid|no ?pesanan|nomor pesanan|sku|product ?name|nama produk|quantity|qty|status|date|tanggal|time|waktu|tracking|resi|awb|invoice|no ?invoice|nomor invoice|transaction ?id|id transaksi|order ?number|no ?order)$/i.test(hLower)) continue
         const val = parseNumberUniversal(row[header])
         if (val === 0) continue
         if (!deductionBreakdownMap[headerKey]) {
@@ -539,9 +556,7 @@ const COLUMN_ALIASES = {
   ],
   returnShippingFee: [
     'return shipping fee', 'biaya pengiriman retur', 'ongkir retur', 'biaya retur',
-    'biaya pengiriman pengembalian', 'ongkir pengembalian', 'shipping return fee',
-    // Alias TikTok Shop (Return Shipping Fee)
-    'customer refund', 'pengembalian dana pembeli'
+    'biaya pengiriman pengembalian', 'ongkir pengembalian', 'shipping return fee'
   ],
   shippingPaidToCourier: [
     'ongkos kirim yang dibayarkan ke jasa kirim', 'shipping paid to courier',
@@ -1495,7 +1510,10 @@ function scanAllSheets(workbook) {
     }
 
     const sheet = workbook.Sheets[sheetName]
-    const headerRowIdx = findHeaderRow(sheet, 20)
+    // Untuk sheet Adjustment/Penyesuaian, pindai seluruh baris hingga akhir sheet
+    // agar blok header kedua ("Adjustment ID" & "Related Order ID") dan blok
+    // Withdrawal yang terletak di luar 20 baris pertama tetap terdeteksi.
+    const headerRowIdx = findHeaderRow(sheet, lowerName.includes('penyesuaian') || lowerName.includes('adjustment') ? 1000000 : 20)
 
     if (headerRowIdx === -1) {
       // Sheet tanpa header yang terdeteksi, skip atau coba baca sebagai adjustment
@@ -3890,7 +3908,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     logisticsAdjustment: 'Penyesuaian Logistik',
     shippingDifference: 'Selisih Ongkir',
     affiliateCommission: 'Komisi Afiliasi',
-    sellerDiscount: 'Diskon Penjual',
+    sellerDiscount: 'Diskon Penjual / Seller Discounts',
     platformFee: 'Biaya Platform',
     transactionFee: 'Biaya Transaksi',
     tax: 'Pajak',
@@ -3914,7 +3932,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   // smartMapHeaders). Jika pemetaan otomatis melewatkan kolom wajib,
   // gunakan deteksi berbasis kata kunci agar hasil tidak Rp 0.
   // ============================================================================
-  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbQuantityCol, fbStatusCol, fbTypeCol, fbRefundCol, fbReturnShippingFeeCol
+  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbQuantityCol, fbStatusCol, fbTypeCol, fbRefundCol, fbReturnShippingFeeCol, fbSellerDiscountCol
   if (rows.length > 0) {
     for (const h of Object.keys(rows[0])) {
       const hl = String(h).toLowerCase()
@@ -3927,6 +3945,7 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (!fbTypeCol && (hl.includes('type') || hl.includes('transaction type') || hl.includes('jenis transaksi'))) fbTypeCol = h
       if (!fbRefundCol && (hl.includes('refund') || hl.includes('pengembalian dana') || hl.includes('return') || hl.includes('retur'))) fbRefundCol = h
       if (!fbReturnShippingFeeCol && (hl.includes('return shipping fee') || hl.includes('biaya pengiriman retur') || hl.includes('ongkir retur'))) fbReturnShippingFeeCol = h
+      if (!fbSellerDiscountCol && hl === 'seller discounts' && !hl.includes('subtotal') && !hl.includes('refund')) fbSellerDiscountCol = h
     }
   }
   // Terapkan fallback mapping jika mapping utama tidak tersedia
@@ -3939,10 +3958,14 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   if (!mapping.transactionType && fbTypeCol) mapping.transactionType = fbTypeCol
   if (!mapping.refund && fbRefundCol) mapping.refund = fbRefundCol
   if (!mapping.returnShippingFee && fbReturnShippingFeeCol) mapping.returnShippingFee = fbReturnShippingFeeCol
+  if (!mapping.sellerDiscount && fbSellerDiscountCol) mapping.sellerDiscount = fbSellerDiscountCol
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   const orderProductCounts = {}
   let originalIndexCounter = 0
   const usedColsSet = new Set()
+  // Variabel untuk pelacakan sub-tabel Adjustment / Withdrawal dalam sheet Settlement
+  let adjSubTableCols = { adjId: null, relatedOrderId: null, adjType: null, adjAmount: null }
+  let inAdjustmentSubTable = false
   for (const row of rows) {
     const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
     if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
@@ -3950,7 +3973,9 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
   for (let ri = 0; ri < rows.length; ri++) {
     const row = rows[ri]
     const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
-    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    // Jangan berhenti pada baris TOTAL/Grand Total saat masih dalam mode
+    // sub-tabel Adjustment, agar baris adjustment di bawahnya tetap terbaca.
+    if (!inAdjustmentSubTable && /^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
     let os = 'valid'
     if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
     let typeValue = ''
@@ -3993,6 +4018,79 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     }
     const isProductPriceTotalCol = /total|revenue|gross|subtotal|order amount|subtotal before|subtotal after/i.test(String(mapping.productPrice || ''))
 
+    // === Deteksi sub-tabel Adjustment / Withdrawal dalam sheet Settlement ====
+    // (Dipindahkan sebelum isLogisticsAdjustment agar baris ADJ- di sub-tabel
+    //  tidak tertangkap oleh isLogisticsAdjustment dengan ss = 0)
+    const normOrderId = normalizeOrderId(orderId)
+    // Scan semua nilai baris (bukan hanya orderId/pn) untuk mendeteksi header
+    // sub-tabel "Adjustment ID" / "Withdrawal ID" yang kolomnya berbeda dari
+    // kolom order utama. Header sub-tabel Adjustment harus memiliki BOTH
+    // "Adjustment ID" dan "Related Order ID" dalam baris yang sama agar tidak
+    // terpicu oleh data cell yang hanya sekadar mengandung teks "Adjustment ID".
+    const rowValuesScan = Object.values(row).map(v => String(v || '').trim())
+    const hasAdjustmentId = rowValuesScan.includes('Adjustment ID') || rowValuesScan.includes('ID Penyesuaian')
+    const hasRelatedOrderId = rowValuesScan.includes('Related Order ID') || rowValuesScan.includes('ID Pesanan Terkait')
+    const isAdjustmentSubHeader = hasAdjustmentId && hasRelatedOrderId
+    const isWithdrawalSubHeader = rowValuesScan.includes('Withdrawal ID') || rowValuesScan.includes('ID Penarikan')
+
+    if (isAdjustmentSubHeader) {
+      // Map kolom sub-tabel berdasarkan NILAI sel (bukan nama kunci), karena
+      // kunci record adalah nama kolom header UTAMA (Order ID, Product Name, dst.),
+      // sedangkan sub-tabel memiliki header yang berbeda (Adjustment ID, Related Order ID, dst.).
+      // Cari kunci mana yang berisi nilai header sub-tabel tersebut.
+      for (const h of Object.keys(row)) {
+        const cellVal = String(row[h] || '').trim()
+        const nh = normalizeHeader(cellVal)
+        if (!adjSubTableCols.adjId && (cellVal === 'Adjustment ID' || cellVal === 'ID Penyesuaian' || nh.includes('adjustment id') || nh.includes('id penyesuaian'))) adjSubTableCols.adjId = h
+        if (!adjSubTableCols.relatedOrderId && (cellVal === 'Related Order ID' || cellVal === 'ID Pesanan Terkait' || nh.includes('related order id') || nh.includes('id pesanan terkait'))) adjSubTableCols.relatedOrderId = h
+        if (!adjSubTableCols.adjType && (cellVal === 'Adjustment Type' || cellVal === 'Tipe Penyesuaian' || nh.includes('adjustment type') || nh.includes('tipe penyesuaian') || nh === 'type' || nh === 'transaction type')) adjSubTableCols.adjType = h
+        if (!adjSubTableCols.adjAmount && (cellVal === 'Adjustment Amount' || cellVal === 'Jumlah Penyesuaian' || nh.includes('adjustment amount') || nh.includes('jumlah penyesuaian') || nh.includes('logistics adjustment') || nh.includes('penyesuaian logistik') || nh === 'adjustment' || nh === 'penyesuaian')) adjSubTableCols.adjAmount = h
+      }
+      inAdjustmentSubTable = true
+      continue
+    }
+    if (isWithdrawalSubHeader) {
+      inAdjustmentSubTable = false
+      continue
+    }
+
+    // Baris dalam sub-tabel Adjustment — proses menggunakan kolom yang sudah disimpan
+    if (inAdjustmentSubTable) {
+      const adjAmountVal = adjSubTableCols.adjAmount ? parseNumberUniversal(row[adjSubTableCols.adjAmount]) : 0
+      if (adjAmountVal !== 0) {
+        totalLogisticsAdjustment = D_ADD(totalLogisticsAdjustment, D(adjAmountVal))
+        deductionBreakdownMap['shippingDifference'].amount += Math.abs(adjAmountVal)
+        totalShippingDifference = D_ADD(totalShippingDifference, D(Math.abs(adjAmountVal)))
+        const relatedOrderId = adjSubTableCols.relatedOrderId ? String(row[adjSubTableCols.relatedOrderId] || '').trim() : ''
+        const adjId = adjSubTableCols.adjId ? String(row[adjSubTableCols.adjId] || '').trim() : ''
+        const orderItems = getOrderItems(relatedOrderId || adjId || orderId)
+        let adjProductName = 'Penyesuaian Logistik'
+        let adjSku = '-'
+        if (orderItems && orderItems.length > 0) {
+          adjProductName = orderItems[0].name || 'Penyesuaian Logistik'
+          adjSku = orderItems[0].sku || '-'
+        }
+        const diffItem = {
+          orderId: adjId,
+          relatedOrderId: relatedOrderId,
+          product: adjProductName,
+          sku: adjSku,
+          difference: Math.abs(adjAmountVal),
+          shippingDiffSource: 'Adjustment Sub-Tabel Settlement',
+          type: 'logistics_adjustment_subtable'
+        }
+        claims.push(diffItem)
+        shippingDifferenceItems.push(diffItem)
+      }
+      continue
+    }
+
+    // Deteksi baris data Withdrawal - abaikan sepenuhnya
+    const isWithdrawalDataRow = /^(WD|WDL|WITHDRAWAL)/i.test(normOrderId) && orderId !== ''
+    if (isWithdrawalDataRow) {
+      continue
+    }
+
     if (isLogisticsAdjustment) {
       const adjSettlement = ss
       if (adjSettlement !== 0) {
@@ -4015,7 +4113,13 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       const returDecimal = D(Math.abs(ss))
       totalRefundCosts = D_ADD(totalRefundCosts, returDecimal)
       totalReturnedSettlement = D_SUB(totalReturnedSettlement, returDecimal)
-      deductionBreakdownMap['biayaRetur'].amount += D_TO_NUM(returDecimal)
+
+      // Jangan masukkan refund harga produk / customer refund ke deductionBreakdownMap.
+      // Hanya catat Return shipping fee (Biaya Hangus Retur) sebagai potongan.
+      const retShippingFee = Math.abs(parseNumberUniversal(row[mapping.returnShippingFee] || 0))
+      if (retShippingFee > 0 && deductionBreakdownMap['returnShippingFee']) {
+        deductionBreakdownMap['returnShippingFee'].amount += retShippingFee
+      }
 
       let refundNominal = 0
       if (mapping.refund && row[mapping.refund] !== undefined && parseNumberUniversal(row[mapping.refund]) !== 0) {
@@ -4027,11 +4131,11 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       let returnProductPrice = D_TO_NUM(getOrderItemPrice(orderId, skuFinal || sku || '-'))
       if (returnProductPrice === 0) returnProductPrice = Math.abs(gr || 0)
       // Ambil shipping fee after discount dari orderProductMap untuk rincian retur
-      let returnShippingFee = 0
+      let returnShippingFeeMap = 0
       if (orderProductMapInst && orderId) {
         const items = orderProductMapInst[normalizeOrderId(orderId)] || orderProductMapInst[orderId] || []
         const shipItem = items.find(oi => oi.shippingFeeAfterDiscount > 0)
-        if (shipItem) returnShippingFee = shipItem.shippingFeeAfterDiscount || 0
+        if (shipItem) returnShippingFeeMap = shipItem.shippingFeeAfterDiscount || 0
       }
 
       const returnSq = qty > 0 ? qty : 1
@@ -4043,8 +4147,8 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
         sku: skuFinal || sku || '-',
         quantity: returnSq,
         refundAmount: refundNominal,
-        returnCost: Math.abs(parseNumberUniversal(row[mapping.returnShippingFee] || 0)),
-        returnShippingFee,
+        returnCost: retShippingFee,
+        returnShippingFee: returnShippingFeeMap,
         status: 'returned',
         productPrice: returnProductPrice
       })
@@ -4076,10 +4180,18 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     // harga satuan (gr) ï¿½ qty. Jika productPrice adalah kolom total, gunakan gr langsung,
     // agar p.grossRevenue selalu berupa TOTAL baris dan UI bisa tampilkan per-pcs lewat
     // totalRevenue / units (Harga Jual Lama) dan (totalRevenue - totalSettlement) / units (Potongan).
+    // Prioritaskan 'subtotal before seller discounts' (omzet kotor sebelum diskon penjual)
+    // agar Total Omzet Kotor selaras dengan kolom potongan 'Seller discounts'.
     let totalRevenueCol = ''
     for (const h of Object.keys(row)) {
       const nh = normalizeHeader(h)
-      if (nh === 'total revenue' || nh === 'subtotal before discounts' || nh === 'subtotal before seller discounts' || nh === 'subtotal after seller discounts') { totalRevenueCol = h; break }
+      if (nh === 'subtotal before seller discounts' || nh === 'subtotal before discounts') { totalRevenueCol = h; break }
+    }
+    if (!totalRevenueCol) {
+      for (const h of Object.keys(row)) {
+        const nh = normalizeHeader(h)
+        if (nh === 'total revenue' || nh === 'subtotal after seller discounts') { totalRevenueCol = h; break }
+      }
     }
     let rowTotalRevenue = 0
     if (totalRevenueCol && row[totalRevenueCol] !== undefined) rowTotalRevenue = parseNumberUniversal(row[totalRevenueCol])
@@ -4277,6 +4389,46 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
       continue
     }
 
+
+
+
+    // Deteksi baris data Adjustment (fallback: ID diawali ADJ- di luar sub-tabel)
+    const isAdjustmentDataRow = /^ADJ/i.test(normOrderId) && orderId !== ''
+    if (isAdjustmentDataRow) {
+      if (ss !== 0 && !isLogisticsAdjustment) {
+        totalLogisticsAdjustment = D_ADD(totalLogisticsAdjustment, D(ss))
+        deductionBreakdownMap['shippingDifference'].amount += Math.abs(ss)
+        totalShippingDifference = D_ADD(totalShippingDifference, D(Math.abs(ss)))
+        let relatedOrderId = ''
+        for (const h of Object.keys(row)) {
+          const nh = normalizeHeader(h)
+          if (nh.includes('related order id') || nh.includes('id pesanan terkait')) {
+            relatedOrderId = String(row[h] || '').trim()
+            break
+          }
+        }
+        const orderItems = getOrderItems(relatedOrderId || orderId)
+        let adjProductName = 'Penyesuaian Logistik'
+        let adjSku = '-'
+        if (orderItems && orderItems.length > 0) {
+          adjProductName = orderItems[0].name || 'Penyesuaian Logistik'
+          adjSku = orderItems[0].sku || '-'
+        }
+        const diffItem = {
+          orderId: orderId,
+          relatedOrderId: relatedOrderId,
+          product: adjProductName,
+          sku: adjSku,
+          difference: Math.abs(ss),
+          shippingDiffSource: 'Adjustment Sub-Tabel Settlement',
+          type: 'logistics_adjustment_subtable'
+        }
+        claims.push(diffItem)
+        shippingDifferenceItems.push(diffItem)
+      }
+      continue // Jangan pernah masukkan baris ADJ- ke daftar produk/transaksi utama
+    }
+
     totalUnitsSuccess += sq; totalOrders += 1
     const fallbackPn = pn || (orderId ? `Pesanan #${orderId}` : 'produk-tanpa-nama')
     const pk = (fallbackPn).toLowerCase().replace(/\\s+/g, ' ').trim()
@@ -4303,7 +4455,9 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     // ketika kolum sumber sama (platformCommission / paymentFee / affiliateCommission).
     const tikTokFeeCols = [
       { key: 'commission', mappingKey: 'platformCommission' },
+      { key: 'tiktokCommissionFee', mappingKey: 'tiktokCommissionFee' },
       { key: 'paymentFee', mappingKey: 'paymentFee' },
+      { key: 'tiktokPaymentFee', mappingKey: 'tiktokPaymentFee' },
       { key: 'affiliateCommission', mappingKey: 'affiliateCommission' },
       { key: 'sellerDiscount', mappingKey: 'sellerDiscount' },
       { key: 'platformFee', mappingKey: 'platformFee' },
@@ -4332,6 +4486,44 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     })
     // Pemindaian dinamis semua kolom biaya di baris ini (universal)
     scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
+
+    // Unifikasi label bahasa Inggris duplikat ke label bahasa Indonesia agar
+    // tabel Pecahan Potongan tidak menampilkan label bahasa Inggris yang
+    // duplikat dengan entri yang sudah ada dari tikTokFeeCols.
+    for (const dk of Object.keys(deductionBreakdownMap)) {
+      const de = deductionBreakdownMap[dk]
+      if (!de) continue
+      const labelLower = String(de.label || '').toLowerCase()
+      if (labelLower.includes('tiktok shop commission fee') || labelLower === 'commission fee') {
+        if (deductionBreakdownMap['tiktokCommissionFee']) {
+          deductionBreakdownMap['tiktokCommissionFee'].amount += de.amount
+          delete deductionBreakdownMap[dk]
+        } else {
+          de.label = 'Komisi Platform TikTok'
+        }
+      } else if (labelLower === 'transaction fee') {
+        if (deductionBreakdownMap['tiktokPaymentFee']) {
+          deductionBreakdownMap['tiktokPaymentFee'].amount += de.amount
+          delete deductionBreakdownMap[dk]
+        } else {
+          de.label = 'Biaya Pembayaran TikTok'
+        }
+      } else if (labelLower === 'dynamic commission') {
+        if (deductionBreakdownMap['tiktokDynamicCommission']) {
+          deductionBreakdownMap['tiktokDynamicCommission'].amount += de.amount
+          delete deductionBreakdownMap[dk]
+        } else {
+          de.label = 'Komisi Dinamis'
+        }
+      } else if (labelLower === 'seller discounts' || labelLower === 'seller discount') {
+        if (deductionBreakdownMap['sellerDiscount']) {
+          deductionBreakdownMap['sellerDiscount'].amount += de.amount
+          delete deductionBreakdownMap[dk]
+        } else {
+          de.label = 'Diskon Penjual / Seller Discounts'
+        }
+      }
+    }
   }
 
   // ============================================================================
@@ -4348,7 +4540,11 @@ function nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, 
     let relatedOrderIdCol = null // Related Order ID
     let adjTypeCol = null      // Type (Order / Adjustment / Withdrawal)
     let adjAmountCol = null    // Adjustment Amount
-    for (const h of Object.keys(adjustmentRows[0])) {
+    // Pindai seluruh baris adjustment (bukan hanya baris pertama) untuk menemukan
+    // seluruh kolom header di setiap sub-tabel (Adjustment & Withdrawal) hingga akhir sheet.
+    const adjAllKeys = new Set()
+    for (const r of adjustmentRows) { for (const h of Object.keys(r)) adjAllKeys.add(h) }
+    for (const h of adjAllKeys) {
       const nh = normalizeHeader(h)
       if (!adjIdCol && (nh.includes('adjustment id') || nh.includes('id penyesuaian'))) adjIdCol = h
       if (!relatedOrderIdCol && (nh.includes('related order id') || nh.includes('order id') ||
