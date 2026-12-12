@@ -132,6 +132,8 @@ export default function Home() {
   /** @type {Record<string, number>} */
   const [packingCostPerProduct, setPackingCostPerProduct] = useState({})
   const [adCost, setAdCost] = useState(0)
+  /** @type {Record<string, string>} */
+  const [orderNameLookup, setOrderNameLookup] = useState({})
   const [unlocked, setUnlocked] = useState(false)
   const [paid, setPaid] = useState(false)
 
@@ -966,7 +968,7 @@ export default function Home() {
                 const vari = variRaw !== undefined ? String(variRaw).trim() : ''
 
                 const qtyRaw = resolveColumn(row, omapping, 'quantity', ORDER_COLUMN_ALIASES.quantity)
-                const qty = qtyRaw !== undefined ? parseNumberUniversal(qtyRaw) || 1 : 1
+                const qty = qtyRaw !== undefined ? Math.max(1, parseInt(qtyRaw) || 1) : 1
 
                 const createdTimeRaw = resolveColumn(row, omapping, 'orderDate', ORDER_COLUMN_ALIASES.orderDate)
                 const createdTime = createdTimeRaw !== undefined ? String(createdTimeRaw) : ''
@@ -1001,7 +1003,8 @@ export default function Home() {
                     if (oid && oid.toLowerCase() !== 'order id' && oid.toLowerCase() !== 'no. pesanan') {
                       const normOid = normalizeOrderId(oid)
                       if (!orderProductMap[normOid]) orderProductMap[normOid] = []
-                      orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty: 1, originalOrderId: oid, variation: '', createdTime: '', orderAmount: 0 })
+                      const qtyFallback = keys.length >= 4 ? Math.max(1, parseInt(row[keys[3]]) || 1) : 1
+                      orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty: qtyFallback, originalOrderId: oid, variation: '', createdTime: '', orderAmount: 0 })
                     }
                   }
                 }
@@ -1078,6 +1081,9 @@ export default function Home() {
                     name: finalName,
                     sku: matched.sku !== '-' ? matched.sku : p.sku,
                     variation: matched.variation || p.variation || '',
+                    // Gunakan qty dari file Order (matched.qty) agar total unit Terjual per SKU
+                    // menjumlahkan nilai qty asli, bukan hanya hitung baris transaksi.
+                    unitsSold: matched ? (matched.qty || p.unitsSold || 0) : (p.unitsSold || 0),
                   })
                 } else {
                   unmatchedCount++
@@ -1098,30 +1104,72 @@ export default function Home() {
             console.log('[AUDIT DEBUG]', { sampleRecord: records?.[0] || null, orderMapSize: Object.keys(orderProductMap || {}).length || 0, sampleOrderMapEntry: orderProductMap ? Object.entries(orderProductMap || {})[0] : null })
             const bySku = {}
             for (const p of mergedProducts) {
-              // Jika SKU valid, kelompokkan per SKU (akumulasi qty dari beberapa pesanan)
-              // Jika SKU kosong/'-', gunakan orderId sebagai groupKey agar setiap pesanan
-              // tetap terpisah (TIDAK digabung menjadi 1 baris)
+              // Kelompokkan per SKU unik (akumulasi qty dari beberapa pesanan) agar
+              // setiap SKU hanya muncul SATU baris, bukan 1 baris per transaksi.
+              // Jika SKU kosong/'-', gunakan nama produk sebagai kunci grup.
               const skuKey = p.sku && p.sku !== '-' ? p.sku : null
               const nameKey = p.name ? String(p.name).trim() : ''
-              const variKey = p.variation ? String(p.variation).trim() : ''
-              const normOid = p._normOrderId || (p.orderId ? normalizeOrderId(p.orderId) : '')
               const key = skuKey
-                ? normOid ? `SKU::${skuKey}::ORDER::${normOid}` : `SKU::${skuKey}::ROW::${p.id}`
-                : (normOid ? `ORDER::${normOid}::ROW::${p.id}` : `ID::${p.id || normOid || 'row'}`)
+                ? `SKU::${skuKey}`
+                : (nameKey && !/^(pesanan #|produk tanpa nama|dana penjualan)/i.test(nameKey)
+                  ? `NAME::${nameKey}`
+                  : `ROW::${p.id || nameKey || 'row'}`)
               if (!bySku[key]) {
-                bySku[key] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0 }
+                bySku[key] = {
+                  ...p,
+                  unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0,
+                  _bestName: p.name, _bestSku: p.sku
+                }
               }
-              bySku[key].unitsSold += p.unitsSold || 0
-              bySku[key].grossRevenue += p.grossRevenue || 0
-              bySku[key].settlementAmount += p.settlementAmount || 0
-              bySku[key].marketplaceFees += p.marketplaceFees || 0
-              bySku[key].refunds += p.refunds || 0
+              const acc = bySku[key]
+              acc.unitsSold += p.unitsSold || 0
+              acc.grossRevenue += p.grossRevenue || 0
+              acc.settlementAmount += p.settlementAmount || 0
+              acc.marketplaceFees += p.marketplaceFees || 0
+              acc.refunds += p.refunds || 0
+              // Pilih nama produk terbaik (bukan fallback generik) dari semua produk dalam grup
+              const pName = String(p.name || '').trim()
+              const isGenericName = /^(pesanan #|produk tanpa nama|dana penjualan)/i.test(pName)
+              const accBestName = String(acc._bestName || '').trim()
+              const accIsGeneric = /^(pesanan #|produk tanpa nama|dana penjualan)/i.test(accBestName)
+              if (!isGenericName && (accIsGeneric || !accBestName)) {
+                acc._bestName = p.name
+              }
+              // Pilih SKU terbaik (valid, bukan '-') dari semua produk dalam grup
+              if (p.sku && p.sku !== '-' && (!acc._bestSku || acc._bestSku === '-')) {
+                acc._bestSku = p.sku
+              }
               if (p.uniqueOrders && Array.from(p.uniqueOrders).length > 0) {
-                if (!bySku[key].uniqueOrders) bySku[key].uniqueOrders = new Set()
-                for (const oid of p.uniqueOrders) bySku[key].uniqueOrders.add(oid)
+                if (!acc.uniqueOrders) acc.uniqueOrders = new Set()
+                for (const oid of p.uniqueOrders) acc.uniqueOrders.add(oid)
               }
             }
-            result.products = Object.values(bySku)
+            result.products = Object.values(bySku).map(p => {
+              p.name = p._bestName || p.name
+              p.sku = (p._bestSku && p._bestSku !== '-') ? p._bestSku : p.sku
+              delete p._bestName
+              delete p._bestSku
+              if (p.uniqueOrders) p.uniqueOrders = Array.from(p.uniqueOrders)
+              return p
+            })
+
+            // Bangun orderNameLookup dari orderProductMap untuk resolusi nama produk
+            // di tabel HppInputTable & ProfitLeakTable saat nama masih fallback generik.
+            const builtOrderNameLookup = {}
+            for (const [oid, items] of Object.entries(orderProductMap || {})) {
+              if (!Array.isArray(items)) continue
+              const normOid = normalizeOrderId(oid)
+              const namedItem = items.find(oi => oi.name && oi.name.trim() !== '')
+              if (namedItem) {
+                builtOrderNameLookup[`oid:${normOid}`] = namedItem.name
+                builtOrderNameLookup[`oid:${oid}`] = namedItem.name
+              }
+              const skuItem = items.find(oi => oi.sku && oi.sku !== '-')
+              if (skuItem && skuItem.name) {
+                builtOrderNameLookup[`sku:${skuItem.sku}`] = skuItem.name
+              }
+            }
+            setOrderNameLookup(builtOrderNameLookup)
 
             console.log('[DEBUG MERGE] final SKU count after group:', result.products.length)
 
@@ -1253,7 +1301,13 @@ export default function Home() {
         // (from Shopee_Order_all / All Orders file) so each product shows on its own row.
         try {
           const orderMap = buildOrderProductMap(allUploadedFiles || [], effectiveMarketplace || 'shopee');
-          applyAutoMergeAndGrouping(result, orderMap, !!orderMap && orderMap.size > 0);
+          // Rekonstruksi deductionBreakdownMap dari summary agar dapat diperbarui
+          // dengan kolom potongan dari baris order yang diekspansi melalui orderProductMap.
+          const deductionBreakdownMap = {}
+          for (const d of (result.summary.deductionBreakdown || [])) {
+            deductionBreakdownMap[String(d.label).toLowerCase()] = { label: d.label, amount: d.amount || 0 }
+          }
+          applyAutoMergeAndGrouping(result, orderMap, !!orderMap && orderMap.size > 0, deductionBreakdownMap);
         } catch (e) {
           console.warn('[AUTO-MERGE] applyAutoMergeAndGrouping skipped:', e.message);
         }
@@ -2239,6 +2293,7 @@ export default function Home() {
               adminConfig={adminConfig}
               fileName={fileData?.fileName || ''}
               marketplace={marketplace || 'auto'}
+              orderNameLookupProp={orderNameLookup}
               onRecordEvent={async (type, payload) => {
                 try {
                   await fetch('/api/admin', {

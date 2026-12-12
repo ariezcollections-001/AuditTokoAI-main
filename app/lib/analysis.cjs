@@ -146,11 +146,12 @@ function scanRowForDynamicCosts(row, allHeaders, deductionBreakdownMap, usedCols
     const val = parseNumberUniversal(row[header])
     if (val === 0) continue
 
-    const label = header // nama header asli dari file Excel
-    if (!deductionBreakdownMap[label]) {
-      deductionBreakdownMap[label] = { label, amount: 0 }
+    const label = header // nama header asli dari file Excel untuk tampilan
+    const labelKey = String(header || '').toLowerCase() // kunci case-insensitive agar label duplikat digabung
+    if (!deductionBreakdownMap[labelKey]) {
+      deductionBreakdownMap[labelKey] = { label, amount: 0 }
     }
-    deductionBreakdownMap[label].amount += Math.abs(val)
+    deductionBreakdownMap[labelKey].amount += Math.abs(val)
     usedColsSet.add(header)
   }
   }
@@ -183,16 +184,17 @@ function reconcileDeductionBreakdown(deductionBreakdownMap, totalDeduction, rows
       if (selisih <= 0) break
       for (const header of headers) {
         if (selisih <= 0) break
-        if (usedLabels.has(header)) continue
+        const headerKey = String(header || '').toLowerCase()
+        if (usedLabels.has(headerKey)) continue
         if (excludedSet.has(String(header).toLowerCase())) continue
         if (!shouldIncludeAsDeduction(header)) continue
         const val = parseNumberUniversal(row[header])
         if (val === 0) continue
-        if (!deductionBreakdownMap[header]) {
-          deductionBreakdownMap[header] = { label: header, amount: 0 }
-          usedLabels.add(header)
+        if (!deductionBreakdownMap[headerKey]) {
+          deductionBreakdownMap[headerKey] = { label: header, amount: 0 }
+          usedLabels.add(headerKey)
         }
-        deductionBreakdownMap[header].amount += Math.abs(val)
+        deductionBreakdownMap[headerKey].amount += Math.abs(val)
         selisih -= Math.abs(val)
       }
     }
@@ -205,7 +207,48 @@ function reconcileDeductionBreakdown(deductionBreakdownMap, totalDeduction, rows
     }
     deductionBreakdownMap[label].amount += selisih
   }
+
+  // Normalisasi akhir: gabungkan entri yang memiliki nama label yang sama
+  // (case-insensitive, setelah di-trim) agar tidak ada biaya yang muncul dua
+  // kali di tabel "Pecahan Potongan per Kolom Asli Excel". Misalnya "Biaya
+  // Komisi AMS" dan "biaya komisi ams" dijadikan satu baris dengan nominal
+  // dijumlahkan. Tidak ada nominal atau nama produk yang dicantumkan secara
+  // hardcode di sini — semua diambil dari label kolom asli file Excel.
+  normalizeDeductionBreakdown(deductionBreakdownMap)
+
   return selisih
+}
+
+/**
+ * Gabungkan entri deductionBreakdownMap yang memiliki nama label yang sama
+ * (case-insensitive, setelah di-trim) agar tidak ada nama biaya yang muncul
+ * dua kali di tabel Pecahan Potongan. Menjumlahkan nominal dan mempertahankan
+ * label kanonikal (label entri pertama yang muncul per grup label).
+ *
+ * @param {Record<string, { label: string; amount: number }>} map
+ */
+function normalizeDeductionBreakdown(map) {
+  if (!map || typeof map !== 'object') return
+  const groups = {} // labelLower -> { label, amount, keys[] }
+  for (const key of Object.keys(map)) {
+    const entry = map[key]
+    if (!entry) continue
+    const label = String(entry.label || key || '').trim()
+    const labelLower = label.toLowerCase()
+    if (!groups[labelLower]) {
+      groups[labelLower] = { label, amount: 0, keys: [] }
+    }
+    groups[labelLower].amount += Number(entry.amount || 0)
+    groups[labelLower].keys.push(key)
+  }
+  // Hapus semua kunci lama, lalu masukkan ulang entri yang sudah digabung
+  for (const key of Object.keys(map)) delete map[key]
+  for (const labelLower of Object.keys(groups)) {
+    const g = groups[labelLower]
+    if (Math.abs(g.amount) > 0) {
+      map[g.label] = { label: g.label, amount: g.amount }
+    }
+  }
 }
 
 /* ============================================================================
@@ -6040,7 +6083,7 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
       const pn = resolveCol(row, 'productName', ORDER_COLUMN_ALIASES.productName) || ''
       const sku = resolveCol(row, 'sku', ORDER_COLUMN_ALIASES.sku) || '-'
       const qtyRaw = resolveCol(row, 'quantity', ORDER_COLUMN_ALIASES.quantity)
-      const qty = qtyRaw !== undefined ? parseNumberUniversal(qtyRaw) || 1 : 1
+      const qty = qtyRaw !== undefined ? Math.max(1, parseInt(qtyRaw) || 1) : 1
       const vari = resolveCol(row, 'variation', ORDER_COLUMN_ALIASES.variation) || ''
       const shippingFeeAfterDiscountRaw = resolveCol(row, 'shippingFeeAfterDiscount', ORDER_COLUMN_ALIASES.shippingFeeAfterDiscount)
       const shippingFeeAfterDiscount = shippingFeeAfterDiscountRaw !== undefined ? parseNumberUniversal(shippingFeeAfterDiscountRaw) : 0
@@ -6049,6 +6092,16 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
       if (!orderProductMap.has(normOid)) orderProductMap.set(normOid, [])
       const orderAmtRaw = resolveCol(row, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount);
       const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0;
+      // Catat kolom potongan dari baris order ini agar tidak hilang saat diekspansi
+      const itemDeductions = {}
+      for (const col of Object.keys(row)) {
+        if (shouldIncludeAsDeduction(col)) {
+          const val = parseNumberUniversal(row[col])
+          if (val !== 0) {
+            itemDeductions[col] = Math.abs(val)
+          }
+        }
+      }
       orderProductMap.get(normOid).push({
         name: String(pn).trim(),
         sku: String(sku).trim(),
@@ -6058,6 +6111,7 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
         orderAmount,
         shippingFeeAfterDiscount,
         skuUnitOriginalPrice,
+        _deductions: itemDeductions,
       })
     }
   }
@@ -6065,37 +6119,76 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
 }
 
 /**
- * Kelompokkan produk berdasarkan SKU + OrderID agar setiap pesanan diproses terpisah.
- * Produk dengan SKU sama dari order berbeda TIDAK digabung menjadi 1 baris.
- * Produk dengan SKU sama dan orderId sama di-akumulasi qty-nya.
+ * Kelompokkan produk berdasarkan SKU unik (atau Nama Produk jika SKU kosong).
+ * Semua transaksi dengan SKU sama digabung menjadi 1 baris, qty dan nominal diakumulasikan.
+ * 
+ * @param {object} result - Hasil parse dari dispatchParseReport
+ * @param {Map} orderMap - Map<orderId, Array<orderItem>> dari buildOrderProductMap
+ * @param {boolean} hasOrderFiles - Apakah ada file Order
+ * @param {object} deductionBreakdownMap - Map label -> { label, amount } untuk Pecahan Potongan
  */
-function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles) {
+function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles, deductionBreakdownMap) {
   const products = result.products || []
   const byKey = {}
+  const processedOrderItemKeys = new Set() // hindari double-count potongan pada multi-SKU order
 
   for (const p of products) {
-    const skuKey = p.sku && p.sku !== '-' ? `SKU::${p.sku}` : null
-    const normOid = p._normOrderId || (p.orderId ? normalizeOrderId(p.orderId) : '')
-    const key = skuKey
-      ? normOid ? `SKU::${skuKey}::ORDER::${normOid}` : `SKU::${skuKey}::ROW::${p.id}`
-      : (normOid ? `ORDER::${normOid}::ROW::${p.id}` : `ID::${p.id || normOid || 'row'}`)
+    // Grup berdasarkan SKU unik (atau Nama Produk jika SKU kosong),
+    // tidak per Order ID, agar satu SKU muncul sebagai satu baris saja.
+    const skuKey = p.sku && p.sku !== '-' ? `SKU::${p.sku}` : `NAME::${String(p.name || '').toLowerCase()}`
 
-    if (!byKey[key]) {
-      byKey[key] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0, uniqueOrders: new Set() }
+    if (!byKey[skuKey]) {
+      byKey[skuKey] = { ...p, unitsSold: 0, grossRevenue: 0, settlementAmount: 0, marketplaceFees: 0, refunds: 0, uniqueOrders: new Set() }
     }
-    const acc = byKey[key]
-    acc.unitsSold += (p.unitsSold || 0)
+    const acc = byKey[skuKey]
+
+    // Tentukan unit yang akan ditambahkan: prioritas qty dari file Order (asli),
+    // fallback ke unitsSold dari file Settlement jika tidak ada data Order.
+    let unitsToAdd = 0
+    let matchedItem = null
+    let orderItems = []
+    if (hasOrderFiles && p.orderId && orderMap && orderMap.has(p.orderId)) {
+      orderItems = orderMap.get(p.orderId)
+      // Cari order item yang cocok berdasarkan SKU atau nama produk
+      matchedItem = orderItems.find(oi =>
+        (p.sku && p.sku !== '-' && oi.sku && oi.sku !== '-' && oi.sku === p.sku) ||
+        (p.name && oi.name && String(oi.name).trim() === String(p.name).trim())
+      ) || orderItems[0]
+      if (matchedItem && matchedItem.qty && matchedItem.qty > 0) {
+        unitsToAdd = matchedItem.qty
+      } else {
+        unitsToAdd = p.unitsSold || 0
+      }
+      // Catat kolom potongan dari baris order yang diekspansi ke deductionBreakdownMap
+      if (matchedItem && matchedItem._deductions) {
+        const itemKey = `${p.orderId}::${orderItems.indexOf(matchedItem)}`
+        if (!processedOrderItemKeys.has(itemKey)) {
+          processedOrderItemKeys.add(itemKey)
+          for (const [colName, val] of Object.entries(matchedItem._deductions)) {
+            const labelKey = String(colName || '').toLowerCase()
+            if (!deductionBreakdownMap[labelKey]) {
+              deductionBreakdownMap[labelKey] = { label: colName, amount: 0 }
+            }
+            deductionBreakdownMap[labelKey].amount += val
+          }
+        }
+      }
+    } else {
+      unitsToAdd = p.unitsSold || 0
+    }
+
+    acc.unitsSold += unitsToAdd
     acc.grossRevenue += (p.grossRevenue || 0)
     acc.settlementAmount += (p.settlementAmount || 0)
     acc.marketplaceFees += (p.marketplaceFees || 0)
     acc.refunds += (p.refunds || 0)
-    if (normOid) acc.uniqueOrders.add(normOid)
+    if (p.orderId) acc.uniqueOrders.add(p.orderId)
     if (p.uniqueOrders) {
       for (const oid of p.uniqueOrders) acc.uniqueOrders.add(oid)
     }
     // Isi nama produk asli dari order data jika masih generic
-    if (hasOrderFiles && normOid && orderMap && orderMap.has(normOid)) {
-      const orderItems = orderMap.get(normOid)
+    if (hasOrderFiles && p.orderId && orderMap && orderMap.has(p.orderId)) {
+      const orderItems = orderMap.get(p.orderId)
       const namedItem = orderItems.find(oi => oi.name && oi.name.trim() !== '')
       if (namedItem && (!acc.name || acc.name === 'Produk Tanpa Nama' || acc.name.startsWith('Pesanan #'))) {
         acc.name = namedItem.name
@@ -6104,19 +6197,16 @@ function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles) {
       if (skuItem && (!acc.sku || acc.sku === '-')) {
         acc.sku = skuItem.sku
       }
-      // Saat order memiliki multiple SKU, settlement file biasanya menyimpan TOTAL pesanan
-      // (gabungan semua SKU). Gunakan harga per-SKU dari file Order agar Harga Jual per pcs
-      // benar untuk setiap produk, bukan total per pesanan.
-      if (hasOrderFiles && normOid && orderMap && orderMap.has(normOid)) {
-        const orderItems = orderMap.get(normOid)
-        const priceItem = orderItems.find(oi => oi.sku && oi.sku === acc.sku && oi.orderAmount > 0)
-        if (priceItem && priceItem.qty > 0) {
-          const unitPriceFromOrder = priceItem.orderAmount / priceItem.qty
-          acc.grossRevenue = Math.round(unitPriceFromOrder * acc.unitsSold)
-        }
-      }
     }
   }
+
+  // Perbarui deductionBreakdown dan totalGrossDeduction di summary
+  // totalGrossDeduction harus selalu pakai rumus mutlak: Total Omzet Kotor - Total Dana Bersih Cair
+  // agar kartu Saldo Terverifikasi 100% cocok (selisih 0). Jangan gunakan jumlah
+  // deductionBreakdownMap karena itu bisa melebihi selisih aktual setelah penambahan
+  // potongan dari orderProductMap.
+  result.summary.deductionBreakdown = Object.values(deductionBreakdownMap).filter(d => d.amount > 0)
+  result.summary.totalGrossDeduction = Math.round(Math.max(0, result.summary.totalGross - result.summary.settlementAmount));
 
   result.products = Object.values(byKey).map(p => ({
     ...p,

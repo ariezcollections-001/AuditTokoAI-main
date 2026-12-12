@@ -164,15 +164,53 @@ export default function UploadSection({
     )
     const allTexts = [...headerTexts, ...rowTexts]
 
-    // --- Deteksi khusus TOKOPEDIA: SETTLEMENT (Saldo Penghasilan / mutasi rekening) ---
-    // File Tokopedia format mutasi rekening/penghasilan mengandung kolom keuangan tertentu.
-    // Nama kolom bisa bervariasi (misal: 'No Invoice' bukan 'Nomor Invoice', 'Tipe' bukan 'Tipe Transaksi').
     const fname = String(fileName || '').toLowerCase()
     const nameHasSettlementKeywords = fname.includes('saldo penghasilan') ||
       fname.includes('settlement') ||
       fname.includes('saldo') ||
       fname.includes('penghasilan')
 
+    const orderSettlementKw = allTexts.some(t =>
+      t.includes('total penghasilan') || t.includes('total income') ||
+      t.includes('total settlement') || t.includes('dana cair') ||
+      t.includes('dana diterima') || t.includes('payout') ||
+      t.includes('laporan penghasilan penjual')
+    )
+
+    // --- Sinyal kuat: file Daftar Pesanan (ORDER) — DIPERIKSA DULU sebelum SETTLEMENT ---
+    // File ORDER genuinely memiliki kolom ID pesanan bersama rincian produk
+    // (Nama Produk, SKU, dan/atau Jumlah). Jika pola ini terpenuhi dalam isi
+    // file, klasifikasikan sebagai ORDER agar nama produk / SKU masuk ke
+    // orderProductMap — file ini bukan laporan penghasilan/INCOME dan jangan
+    // diabaikan atau ditukar dengan file Settlement, apa pun nama sheet-nya
+    // maupun apa pun nama filenya.
+    const hasOrderIdCol = allTexts.some(t =>
+      t.includes('no. pesanan') || t.includes('no pesanan') || t.includes('nomor pesanan') ||
+      t.includes('order id') || t.includes('order number') || t.includes('order no') ||
+      t.includes('orderid') || t.includes('pesanan id') || t.includes('id pesanan')
+    )
+    const hasProductCol = allTexts.some(t =>
+      t.includes('nama produk') || t.includes('product name') || t.includes('nama barang') ||
+      t.includes('item name') || t.includes('produk') || t.includes('barang')
+    )
+    const hasSkuCol = allTexts.some(t =>
+      t.includes('sku') || t.includes('nomor sku') || t.includes('seller sku') ||
+      t.includes('kode produk') || t.includes('kode barang')
+    )
+    const hasQtyCol = allTexts.some(t =>
+      t.includes('jumlah') || t.includes('qty') || t.includes('quantity') ||
+      t.includes('terjual')
+    )
+
+    if (hasOrderIdCol && hasProductCol && (hasSkuCol || hasQtyCol) && !orderSettlementKw) {
+      return 'ORDER'
+    }
+
+    // --- Deteksi khusus TOKOPEDIA: SETTLEMENT (Saldo Penghasilan / mutasi rekening) ---
+    // File Tokopedia format mutasi rekening/penghasilan mengandung kolom keuangan tertentu.
+    // Nama kolom bisa bervariasi (misal: 'No Invoice' bukan 'Nomor Invoice', 'Tipe' bukan 'Tipe Transaksi').
+    // Dicek SETELAH ORDER agar file Order yang nama filenya mengandung kata kunci
+    // 'penghasilan'/'saldo' tetap terklasifikasi sebagai ORDER.
     const tokopediaSettlementHeaderKeywords = [
       'nomor invoice', 'no invoice', 'invoice', 'nomor inv', 'no inv',
       'tanggal', 'tipe transaksi', 'jenis transaksi', 'tipe', 'keterangan', 'deskripsi',
@@ -822,7 +860,7 @@ export default function UploadSection({
               </span>
             </div>
             <p className="text-sm text-slate-500 mb-8 max-w-sm mx-auto">
-              Format yang didukung: .xlsx dan .csv
+              Format yang didukung: .xlsx, .xls, dan .csv
             </p>
 
             <div className="relative flex flex-col sm:flex-row gap-4 justify-center">
@@ -836,7 +874,7 @@ export default function UploadSection({
                   ref={fileInputRef}
                   id="uploadFileInput"
                   type="file"
-                  accept=".xlsx,.csv"
+                  accept=".xlsx,.xls,.csv"
                   multiple
                   className="file-input-hidden"
                   onChange={handleFile}

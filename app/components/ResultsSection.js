@@ -68,6 +68,47 @@ const Loader = ({ className, ...props }) => (
     <line x1="16.24" y1="7.76" x2="19.07" y2="4.93" />
   </svg>
 )
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const Info = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="16" x2="12" y2="12" />
+    <line x1="12" y1="8" x2="12.01" y2="8" />
+  </svg>
+)
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const CheckCircle2 = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+    <polyline points="22 4 12 14.01 9 11.01" />
+  </svg>
+)
 import {
   DollarSign,
   AlertTriangle,
@@ -75,8 +116,6 @@ import {
   Maximize2,
   Minimize2,
   Truck,
-  Info,
-  CheckCircle2,
 } from 'lucide-react'
 import { formatRupiah, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
 import { idbSave, idbLoad, idbRemove } from '../lib/idb'
@@ -571,7 +610,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v4.6-persist-final
+              v5.1-order-qty-fix
             </span>
           </p>
         </div>
