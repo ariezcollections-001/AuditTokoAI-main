@@ -231,12 +231,13 @@ function HppInputTable({
                     const netPerUnit = Math.round(units > 0 ? p.settlementAmount / units : 0)
                     const deductionPerUnit = Math.round(units > 0 ? (p.grossRevenue - p.settlementAmount) / units : 0)
                     const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
-                    const marginPercent = oldPrice > 0 ? (netProfitProduk / oldPrice) * 100 : 0
+                    const labaPerPcs = units > 0 ? netProfitProduk / units : 0
+                    const marginPercent = oldPrice > 0 ? (labaPerPcs / oldPrice) * 100 : 0
                     let statusBaru, statusColor
-                    if (netProfitProduk <= 0) {
+                    if (labaPerPcs < 0) {
                       statusBaru = 'Rugi'
                       statusColor = 'text-red-600 bg-red-50 border-red-200'
-                    } else if (marginPercent > 0 && marginPercent < 10) {
+                    } else if (marginPercent >= 0 && marginPercent < 15) {
                       statusBaru = 'Margin Tipis'
                       statusColor = 'text-amber-600 bg-amber-50 border-amber-200'
                     } else {
@@ -290,7 +291,7 @@ function HppInputTable({
                               <>
                                 {hppValue > 0 ? (
                                   <>
-                                    <span className={`font-bold whitespace-nowrap ${netProfitProduk <= 0 ? 'text-red-600' : marginPercent > 0 && marginPercent < 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                    <span className={`font-bold whitespace-nowrap ${labaPerPcs < 0 ? 'text-red-600' : marginPercent >= 0 && marginPercent < 15 ? 'text-amber-600' : 'text-emerald-600'}`}>
                                       Rp ••••••
                                     </span><br />
                                     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${statusColor}`}>
@@ -403,14 +404,15 @@ function HppInputTable({
 
               // Sama persis dengan ProfitLeakTable: netProfit = settlement - (hpp * units + totalPacking)
               const netProfitProduk = (p.settlementAmount || 0) - (hppValue * units + totalPackingProduk)
-              const marginPercent = oldPrice > 0 ? (netProfitProduk / oldPrice) * 100 : 0
+              const labaPerPcs = units > 0 ? netProfitProduk / units : 0
+              const marginPercent = oldPrice > 0 ? (labaPerPcs / oldPrice) * 100 : 0
 
               // Sama status logic dengan ProfitLeakTable
               let statusBaru, statusColor
-              if (netProfitProduk <= 0) {
+              if (labaPerPcs < 0) {
                 statusBaru = 'Rugi'
                 statusColor = 'text-red-600 bg-red-50 border-red-200'
-              } else if (marginPercent > 0 && marginPercent < 10) {
+              } else if (marginPercent >= 0 && marginPercent < 15) {
                 statusBaru = 'Margin Tipis'
                 statusColor = 'text-amber-600 bg-amber-50 border-amber-200'
               } else {
@@ -495,7 +497,7 @@ function HppInputTable({
                           {/* Belum bayar: tampilkan lencana netral, tanpa angka rupiah dan tanpa status Sehat/Rugi */}
                           {hppValue > 0 ? (
 <>
-                              <span className={`font-bold whitespace-nowrap ${netProfitProduk <= 0 ? 'text-red-600' : marginPercent > 0 && marginPercent < 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                              <span className={`font-bold whitespace-nowrap ${labaPerPcs < 0 ? 'text-red-600' : marginPercent >= 0 && marginPercent < 15 ? 'text-amber-600' : 'text-emerald-600'}`}>
                                 Rp ••••••
                               </span><br />
                               <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${statusColor}`}>

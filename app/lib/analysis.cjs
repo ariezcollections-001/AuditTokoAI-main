@@ -4608,6 +4608,42 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   for (let ri = 0; ri < rows.length; ri++) {
     const row = rows[ri]
     const usedColsSet = new Set()
+    // Label Bahasa Indonesia untuk semua kunci mapping yang mungkin muncul
+    const deductionLabels = {
+      'platformCommission': 'Komisi Platform',
+      'commission': 'Komisi Platform',
+      'platformFee': 'Biaya Platform',
+      'shippingFee': 'Ongkir Pembeli',
+      'shippingDifference': 'Selisih Ongkir',
+      'freeShippingXtra': 'Biaya Gratis Ongkir XTRA',
+      'serviceFee': 'Biaya Layanan',
+      'promoFee': 'Biaya Promosi',
+      'otherFee': 'Biaya Lainnya',
+      'tax': 'Pajak',
+      'adminFee': 'Biaya Administrasi',
+      'transactionFee': 'Biaya Transaksi',
+      'affiliateCommission': 'Komisi Afiliasi',
+      'paymentFee': 'Biaya Pembayaran',
+      'sellerDiscount': 'Diskon Penjual',
+      'orderProcessFee': 'Biaya Proses Pesanan',
+      'promoServiceFee': 'Biaya Layanan Promo XTRA',
+      'amsCommission': 'Komisi AMS',
+      'shippingSavingProgram': 'Program Hemat Ongkir',
+      'premium': 'Biaya Premi',
+      'additionalServiceFee': 'Biaya Layanan Tambahan',
+      'shippingDeduction': 'Potongan Ongkos Kirim',
+      'discount': 'Diskon Penjual',
+      'voucher': 'Potongan Voucher',
+      'subsidi': 'Subsidi Ongkir',
+      'adsFee': 'Biaya Iklan / Ads',
+      'adjustmentFee': 'Biaya Penyesuaian Pesanan',
+      'salesDiscount': 'Diskon Penjual (Tambahan)',
+      'logisticsAdjustment': 'Penyesuaian Logistik',
+      'shippingBurden': 'Beban Pengiriman Penjual'
+    }
+    const skipDeductionKeys = ['orderId','productName','sku','quantity','productPrice','settlementAmount','refund','status','transactionType']
+    const skipDeductionColNames = ['ongkir','shipping','biaya kirim','ongkos kirim','biaya pengiriman','shipping fee','ongkir pembeli','ongkos kirim pembeli']
+    const processedRowKeys = new Set()
     const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
     if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
     const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
@@ -4900,6 +4936,44 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
           totalOrders += 1
           totalGross += rowRevenueLocal
           totalSettlement += ss
+          // Catat kolom biaya tingkat pesanan sekali per pesanan untuk baris multi-SKU yang diekspansi
+          if (orderId && !settledOrderIds.has(orderId)) {
+            for (const [mapKey, colName] of Object.entries(mapping)) {
+              if (skipDeductionKeys.includes(mapKey)) continue
+              if (/^meta_/i.test(mapKey)) continue
+              const cn = String(colName || '').toLowerCase()
+              if (skipDeductionColNames.some(kw => cn.includes(kw))) continue
+              if (!isShopeeDeductionColumnLabel(colName)) continue
+              processedRowKeys.add(cn)
+              usedColsSet.add(colName)
+              const displayLabel = colName ? String(colName) : (deductionLabels[mapKey] || mapKey.replace(/([A-Z])/g, ' $1').replace(/([a-z])([A-Z])/g, '$1 $2').trim())
+              if (!deductionBreakdownMap[mapKey]) {
+                deductionBreakdownMap[mapKey] = { label: displayLabel, amount: 0 }
+              }
+              if (row[colName] !== undefined && String(row[colName]).trim() !== '') {
+                const val = parseNumberUniversal(row[colName])
+                if (val !== 0) {
+                  if (cn.includes('diskon produk dari shopee') && val > 0) continue
+                  deductionBreakdownMap[mapKey].amount += Math.abs(val)
+                }
+              }
+            }
+            // Pemetaan Pengembalian Dana ke Pecahan Potongan (hanya biaya retur/ongkir, bukan harga barang produk)
+            if (mapping.refund && row[mapping.refund] !== undefined && !(os === 'returned' || isReturnStatus)) {
+              const refundVal = parseNumberUniversal(row[mapping.refund])
+              if (refundVal !== 0) {
+                const refundLabel = String(mapping.refund)
+                if (!deductionBreakdownMap['refund']) {
+                  deductionBreakdownMap['refund'] = { label: refundLabel, amount: 0 }
+                }
+                deductionBreakdownMap['refund'].amount += Math.abs(refundVal)
+                usedColsSet.add(mapping.refund)
+              }
+            }
+            // Pemindaian dinamis semua kolom biaya di baris ini (universal)
+            scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
+            settledOrderIds.add(orderId)
+          }
           continue // lewati pembuatan produk tunggal di bawah
         }
       }
@@ -4926,46 +5000,9 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     p.marketplaceFees += commission; p.shippingCost += 0; p.refunds += refund
     p.deductionPerUnit = deductionPerUnit
     totalGross += rowRevenue; totalSettlement += ss
-    // Label Bahasa Indonesia untuk semua kunci mapping yang mungkin muncul
-    const deductionLabels = {
-      // Shopee / TikTok / Tokopedia / Bukalapak / Lazada / Blibli / Zalora / Generic
-      'platformCommission': 'Komisi Platform',
-      'commission': 'Komisi Platform',
-      'platformFee': 'Biaya Platform',
-      'shippingFee': 'Ongkir Pembeli',
-      'shippingDifference': 'Selisih Ongkir',
-      'freeShippingXtra': 'Biaya Gratis Ongkir XTRA',
-      'serviceFee': 'Biaya Layanan',
-      'promoFee': 'Biaya Promosi',
-      'otherFee': 'Biaya Lainnya',
-      'tax': 'Pajak',
-      'adminFee': 'Biaya Administrasi',
-      'transactionFee': 'Biaya Transaksi',
-      'affiliateCommission': 'Komisi Afiliasi',
-      'paymentFee': 'Biaya Pembayaran',
-      'sellerDiscount': 'Diskon Penjual',
-      'orderProcessFee': 'Biaya Proses Pesanan',
-      'promoServiceFee': 'Biaya Layanan Promo XTRA',
-      'amsCommission': 'Komisi AMS',
-      'shippingSavingProgram': 'Program Hemat Ongkir',
-      'premium': 'Biaya Premi',
-      'additionalServiceFee': 'Biaya Layanan Tambahan',
-      'shippingDeduction': 'Potongan Ongkos Kirim',
-      'discount': 'Diskon Penjual',
-      'voucher': 'Potongan Voucher',
-      'subsidi': 'Subsidi Ongkir',
-      'adsFee': 'Biaya Iklan / Ads',
-      'adjustmentFee': 'Biaya Penyesuaian Pesanan',
-      'salesDiscount': 'Diskon Penjual (Tambahan)',
-      'logisticsAdjustment': 'Penyesuaian Logistik',
-      'shippingBurden': 'Beban Pengiriman Penjual'
-    }
     // Akumulasi semua kolom fee dari baris data secara dinamis (semua marketplace)
     // Iterasi semua kunci baris dan deteksi kolom biaya/potongan berdasarkan COST_KEYWORDS
-    const skipDeductionKeys = ['orderId','productName','sku','quantity','productPrice','settlementAmount','refund','status','transactionType']
     const skipDeductionRowKeys = ['orderid','productname','sku','quantity','productprice','settlementamount','refund','status','transactiontype','ordernam','productnam','sku','qty']
-    const skipDeductionColNames = ['ongkir','shipping','biaya kirim','ongkos kirim','biaya pengiriman','shipping fee','ongkir pembeli','ongkos kirim pembeli']
-    const processedRowKeys = new Set()
     
     // Proses kunci mapping yang diketahui (platformCommission, commission, dll.)
     for (const [mapKey, colName] of Object.entries(mapping)) {
@@ -5008,7 +5045,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     // Kolom pengembalian dana pembeli dipetakan sebagai baris item tersendiri
     // di dalam tabel "Pecahan Potongan per Kolom Asli Excel" dengan nilai yang
     // mengurangi saldo, dan ikut dijumlahkan ke "Total Potongan Marketplace".
-    if (mapping.refund && row[mapping.refund] !== undefined) {
+    if (mapping.refund && row[mapping.refund] !== undefined && !(os === 'returned' || isReturnStatus)) {
       const refundVal = parseNumberUniversal(row[mapping.refund])
       if (refundVal !== 0) {
         const refundLabel = String(mapping.refund)

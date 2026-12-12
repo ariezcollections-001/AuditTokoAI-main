@@ -109,6 +109,48 @@ const CheckCircle2 = ({ className, ...props }) => (
     <polyline points="22 4 12 14.01 9 11.01" />
   </svg>
 )
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const Upload = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="17 14 12 9 7 14" />
+    <line x1="12" y1="3" x2="12" y2="15" />
+  </svg>
+)
+
+/** @param {{ className?: string, [key: string]: any }} props */
+const Copy = ({ className, ...props }) => (
+  <svg
+    className={className}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+)
+
 import {
   DollarSign,
   AlertTriangle,
@@ -118,6 +160,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { formatRupiah, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
+import * as XLSX from 'xlsx'
 import { idbSave, idbLoad, idbRemove } from '../lib/idb'
 import HppInputTable from './HppInputTable'
 import ProfitLeakTable from './ProfitLeakTable'
@@ -229,6 +272,7 @@ export default function ResultsSection({
   const [voucherMessage, setVoucherMessage] = useState('')
   const [voucherMessageType, setVoucherMessageType] = useState('')
   const [adCostPeriod, setAdCostPeriod] = useState(adCost)
+  const [bulkPackingValue, setBulkPackingValue] = useState('')
   const [cardsAnimated, setCardsAnimated] = useState(false)
   const [numbersAnimated, setNumbersAnimated] = useState(false)
 
@@ -342,6 +386,11 @@ export default function ResultsSection({
     return () => window.removeEventListener('keydown', handleEsc)
   }, [isPriceTableZoomed])
 
+  // Muat memori HPP pintar dari localStorage saat daftar produk berubah
+  useEffect(() => {
+    loadHppMemoryFromLocalStorage()
+  }, [products])
+
   // Gulir otomatis ke "Ringkasan Laba Bersih Toko" setelah pembayaran QRIS berhasil
 
 
@@ -364,6 +413,34 @@ export default function ResultsSection({
     }, 1500)
   }
 
+  /**
+   * Reset semua input manual (HPP, Packing, Iklan, Bulk Packing) ke default
+   * dan bersihkan localStorage agar nilai tidak kembali saat re-upload.
+   */
+  const handleResetAll = () => {
+    setHppInputs({})
+    setPackingCostPerProduct?.({})
+    setAdCostPeriod(0)
+    setBulkPackingValue('')
+    // Bersihkan localStorage memori HPP/Packing agar tidak kembali saat produk berubah
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem('shopee_audit_hpp_memory')
+      } catch {}
+    }
+    // Panggil reset dari page.js (membersihkan state di parent + IndexedDB + input_state localStorage)
+    if (onResetAll) onResetAll()
+  }
+
+
+  /** @param {any} p */
+  const resolveProductName = (p) => {
+    if (!p) return 'Produk Tanpa Nama'
+    const name = String(p.name || '').trim()
+    const sku = String(p.sku || '').trim()
+    if (name && sku && name !== sku) return `${name} (${sku})`
+    return name || sku || 'Produk Tanpa Nama'
+  }
 
   /**
    * @param {string | number} productId
@@ -371,6 +448,232 @@ export default function ResultsSection({
    */
   const handlePackingCostChange = (productId, value) => {
     setPackingCostPerProduct?.({ ...packingCostPerProduct, [String(productId)]: Number(value) })
+  }
+
+  // --- Bulk Packing: Terapkan nilai packing ke semua produk sekaligus ---
+  const handleBulkPackingApply = () => {
+    const val = Number(bulkPackingValue)
+    if (!isFinite(val) || val < 0) {
+      alert('Masukkan biaya packing yang valid (angka >= 0).')
+      return
+    }
+    if (products.length === 0) return
+    /** @type {Record<string, number>} */
+    const next = {}
+    products.forEach((p) => {
+      next[String(p.id)] = val
+    })
+    setPackingCostPerProduct?.(next)
+    setBulkPackingValue('')
+    saveHppMemoryToLocalStorage()
+    alert(`Biaya packing Rp ${val.toLocaleString('id-ID')} diterapkan ke ${products.length} produk.`)
+  }
+
+  // --- Smart SKU Memory: simpan { sku: { hpp, packing } } ke localStorage ---
+  const saveHppMemoryToLocalStorage = () => {
+    if (typeof window === 'undefined') return
+    try {
+      /** @type {Record<string, { hpp: string; packing: string }>} */
+      const memory = {}
+      products.forEach((p) => {
+        const id = String(p.id)
+        const hpp = hppInputs[id] || ''
+        const packing = String(packingCostPerProduct[id] || '')
+        if (hpp !== '' || packing !== '') {
+          memory[id] = { hpp, packing }
+        }
+      })
+      if (Object.keys(memory).length > 0) {
+        localStorage.setItem('shopee_audit_hpp_memory', JSON.stringify(memory))
+      }
+    } catch {}
+  }
+
+  const loadHppMemoryFromLocalStorage = () => {
+    if (typeof window === 'undefined') return
+    try {
+      const raw = localStorage.getItem('shopee_audit_hpp_memory')
+      if (!raw) return
+      const memory = JSON.parse(raw)
+      if (!memory || typeof memory !== 'object' || Array.isArray(memory)) return
+
+      const nextHpp = { ...hppInputs }
+      const nextPacking = { ...packingCostPerProduct }
+      let changed = false
+
+      products.forEach((p) => {
+        const id = String(p.id)
+        const mem = memory[id]
+        if (mem) {
+          if (mem.hpp != null && nextHpp[id] == null) {
+            nextHpp[id] = mem.hpp
+            changed = true
+          }
+          if (mem.packing != null && nextPacking[id] == null) {
+            nextPacking[id] = mem.packing
+            changed = true
+          }
+        }
+      })
+
+      if (changed) {
+        setHppInputs(nextHpp)
+        setPackingCostPerProduct?.(nextPacking)
+      }
+    } catch {}
+  }
+
+  // --- Export Template HPP/Packing ke Excel (.xlsx) ---
+  const handleExportHppTemplate = () => {
+    if (products.length === 0) {
+      alert('Tidak ada produk untuk diekspor ke template.')
+      return
+    }
+    const wsData = [
+      ['Kode SKU', 'Nama Produk', 'Modal HPP', 'Biaya Packing'],
+      ...products.map((p) => [
+        p.sku || '-',
+        resolveProductName(p) || p.name || '-',
+        '',
+        '',
+      ]),
+    ]
+
+    const wb = XLSX.utils.book_new()
+    const ws = XLSX.utils.aoa_to_sheet(wsData)
+
+    const ref = ws['!ref']
+    if (!ref) return
+    const range = XLSX.utils.decode_range(ref)
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const cellRef = XLSX.utils.encode_cell({ r: 0, c: C })
+      if (ws[cellRef]) {
+        ws[cellRef].s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: '1F2937' } }
+      }
+    }
+
+    XLSX.utils.book_append_sheet(wb, ws, 'Template HPP')
+
+    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+    const blob = new Blob([buf], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `Template-HPP-Packing-${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // --- Import HPP/Packing dari Excel (.xlsx/.csv) ---
+  /** @param {React.ChangeEvent<HTMLInputElement>} e */
+  const handleImportHpp = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const target = event.target
+        if (!target || target.result == null || typeof target.result === 'string') return
+        const data = new Uint8Array(target.result)
+        const wb = XLSX.read(data, { type: 'array' })
+        const sheetName = wb.SheetNames[0]
+        if (!sheetName) return
+        const ws = wb.Sheets[sheetName]
+        if (!ws) return
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
+
+        if (rows.length < 2) {
+          alert('File tidak memiliki data yang cukup.')
+          return
+        }
+
+        /** @type {string[]} */
+        const header = rows[0]
+        /** @param {string[]} keywords */
+        const findCol = (keywords) =>
+          header.findIndex((h) => {
+            const label = String(h || '').toLowerCase()
+            return keywords.some((k) => label.includes(k))
+          })
+
+        const skuCol = findCol(['sku', 'kode'])
+        const nameCol = findCol(['nama', 'produk'])
+        const hppCol = findCol(['hpp', 'modal'])
+        const packingCol = findCol(['packing'])
+
+        if (skuCol === -1 && nameCol === -1) {
+          alert('Kolom SKU atau Nama Produk tidak ditemukan dalam file.')
+          return
+        }
+
+        const nextHpp = { ...hppInputs }
+        const nextPacking = { ...packingCostPerProduct }
+        let matched = 0
+        let totalImported = 0
+
+        for (let i = 1; i < rows.length; i++) {
+          const row = rows[i]
+          if (!row || row.length === 0) continue
+
+          const sku = skuCol >= 0 ? String(row[skuCol] || '').trim() : ''
+          const name = nameCol >= 0 ? String(row[nameCol] || '').trim() : ''
+          const hppVal = hppCol >= 0 ? String(row[hppCol] || '').trim() : ''
+          const packingVal = packingCol >= 0 ? String(row[packingCol] || '').trim() : ''
+
+          if (!sku && !name) continue
+
+          const product = products.find((p) => {
+            const pSku = String(p.sku || '').trim()
+            const pName = String(resolveProductName(p) || p.name || '').trim()
+            if (sku && pSku && pSku.toLowerCase() === sku.toLowerCase()) return true
+            if (name && pName && pName.toLowerCase() === name.toLowerCase()) return true
+            return false
+          })
+
+          if (product) {
+            const id = String(product.id)
+            if (hppVal !== '') {
+              nextHpp[id] = hppVal
+              totalImported++
+            }
+            if (packingVal !== '') {
+              nextPacking[id] = Number(packingVal) || 0
+              totalImported++
+            }
+            matched++
+          }
+        }
+
+        // Terapkan nilai HPP & Packing ke setiap produk agar input di layar terisi
+        products.forEach((p) => {
+          const id = String(p.id)
+          const mem = nextHpp[id]
+          const pack = nextPacking[id]
+          if (mem !== undefined && mem !== hppInputs[id]) {
+            onHppChange(id, mem)
+          }
+          if (pack !== undefined && pack !== packingCostPerProduct[id]) {
+            handlePackingCostChange(id, pack)
+          }
+        })
+
+        setHppInputs(nextHpp)
+        setPackingCostPerProduct?.(nextPacking)
+        saveHppMemoryToLocalStorage()
+
+        if (matched > 0) {
+          alert(`Berhasil mengimpor HPP & Packing untuk ${matched} produk (${totalImported} nilai diisi).`)
+        } else {
+          alert('Tidak ada produk yang cocok dengan SKU/Nama Produk dalam file.')
+        }
+      } catch {
+        alert('Gagal membaca file Excel. Pastikan format file benar (.xlsx atau .csv).')
+      }
+    }
+    reader.readAsArrayBuffer(file)
   }
 
   const handleDownloadExcel = () => {
@@ -593,8 +896,6 @@ const borderGlowStyle = `
   const claimsAny = claims
   /** @type {(val: number) => void} */
   const onAdCostChangeFn = onAdCostChange ?? (() => {})
-  /** @type {() => void} */
-  const onResetAllFn = onResetAll ?? (() => {})
 
   return (
     <section className={`bg-gray-50 ${adminConfig?.bannerEnabled === true ? 'md:py-3' : 'md:py-6'}`}>
@@ -610,7 +911,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v5.1-order-qty-fix
+              v5.3-breakdown-exact
             </span>
           </p>
         </div>
@@ -787,6 +1088,47 @@ const borderGlowStyle = `
             </p>
           </div>
 
+          {/* Kontrol Bulk Packing & Template HPP/Packing */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 sm:p-4">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Bulk Packing (Rp):</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={bulkPackingValue}
+                onChange={(e) => setBulkPackingValue(e.target.value)}
+                className="w-24 px-2 py-1.5 text-right bg-white border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
+                placeholder="0"
+              />
+              <button
+                onClick={handleBulkPackingApply}
+                disabled={products.length === 0}
+                className="px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                <Copy className="w-3 h-3" /> Terapkan ke Semua
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleExportHppTemplate}
+                disabled={products.length === 0}
+                title="Unduh Template HPP & Packing"
+                className={`px-2.5 py-1.5 rounded text-xs font-semibold transition shadow-sm ${products.length === 0 ? 'bg-slate-100 text-slate-400 border-slate-200 disabled:cursor-not-allowed' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'}`}
+              >
+                <Download className="w-3 h-3" /> Template HPP
+              </button>
+              <label className="cursor-pointer px-2.5 py-1.5 rounded text-xs font-semibold transition shadow-sm bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100">
+                <Upload className="w-3 h-3" /> Import HPP
+                <input
+                  type="file"
+                  accept=".xlsx,.csv"
+                  onChange={handleImportHpp}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="mb-6">
             <HppInputTable
               products={productsAny}
@@ -797,7 +1139,7 @@ const borderGlowStyle = `
               onPackingCostChange={handlePackingCostChange}
               adCostPeriod={adCost}
               onAdCostChange={onAdCostChangeFn}
-              onResetAll={onResetAllFn}
+              onResetAll={handleResetAll}
               totalAllUnits={summary?.totalAllUnits || 0}
               totalUnitsSuccess={summary?.totalUnitsSuccess || 0}
               totalUnitsReturned={summary?.totalUnitsReturned || 0}
