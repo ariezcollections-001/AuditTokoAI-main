@@ -538,7 +538,8 @@ function HppInputTable({
             <table className="w-full text-sm table-fixed">
               <thead className="bg-red-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '30%' }}>Nama Produk (SKU)</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '15%' }}>SKU</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '30%' }}>Nama Produk</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-red-700 uppercase" style={{ width: '15%' }}>No. Pesanan</th>
                   <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase" style={{ width: '12%' }}>Jumlah (Pcs)</th>
                   <th className="px-6 py-3 text-right text-xs font-semibold text-red-700 uppercase" style={{ width: '18%' }}>Harga Produk (Rp)</th>
@@ -554,9 +555,8 @@ function HppInputTable({
                   const totalDeduction = Number(r.returnCost || r.lostFeeAmount || 0)
                   return (
                     <tr key={`${r.orderId}-${r.productName}-${r.sku}`} className="bg-white/50">
-                      <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium truncate max-w-[200px]">
-                        {r.productName}{r.sku && r.sku !== '-' ? ` (${r.sku})` : ''}
-                      </td>
+                      <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium truncate max-w-[200px]">{r.sku || '-'}</td>
+                      <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium truncate max-w-[200px]">{r.productName}</td>
                       <td className="px-6 py-3 text-left text-xs text-gray-800 font-medium">{r.orderId}</td>
                       <td className="px-6 py-3 text-right text-xs text-gray-700">{Number(r.quantity || r.qty || 1)}</td>
                       <td className="px-6 py-3 text-right text-xs text-gray-700">{formatRupiah(r.productPrice)}</td>
@@ -569,7 +569,7 @@ function HppInputTable({
               </tbody>
               <tfoot className="bg-red-100">
                 <tr>
-                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={4}>Total Retur</td><td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
+                  <td className="px-6 py-3 text-left text-xs font-semibold text-gray-700" colSpan={5}>Total Retur</td><td className="px-6 py-3 text-right text-xs font-semibold text-red-700">
                     -{formatRupiah(
                       returnedOrders.reduce(
                       (acc, r) => acc + Number(r.returnCost || r.lostFeeAmount || 0),

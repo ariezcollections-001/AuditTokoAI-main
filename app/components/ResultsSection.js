@@ -160,7 +160,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { formatRupiah, generateMassUpdateExcel, isNonFinancialColumn } from '../lib/analysis.cjs'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 import { idbSave, idbLoad, idbRemove } from '../lib/idb'
 import HppInputTable from './HppInputTable'
 import ProfitLeakTable from './ProfitLeakTable'
@@ -545,16 +545,58 @@ export default function ResultsSection({
     const ref = ws['!ref']
     if (!ref) return
     const range = XLSX.utils.decode_range(ref)
+
+    // Style header row: solid green background, white bold centered text, thin borders
     for (let C = range.s.c; C <= range.e.c; ++C) {
       const cellRef = XLSX.utils.encode_cell({ r: 0, c: C })
       if (ws[cellRef]) {
-        ws[cellRef].s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: '1F2937' } }
+        ws[cellRef].s = {
+          font: { bold: true, color: { rgb: 'FFFFFF' }, size: 11 },
+          fill: { fgColor: { rgb: '10B981' }, patternType: 'solid' },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: {
+            top: { style: 'thin', color: { rgb: '059669' } },
+            bottom: { style: 'thin', color: { rgb: '059669' } },
+            left: { style: 'thin', color: { rgb: '059669' } },
+            right: { style: 'thin', color: { rgb: '059669' } },
+          },
+        }
+      }
+    }
+
+    // Style all data cells: thin borders on all four sides
+    for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cellRef = XLSX.utils.encode_cell({ r: R, c: C })
+        if (ws[cellRef]) {
+          ws[cellRef].s = {
+            font: { size: 10 },
+            alignment: { horizontal: 'center', vertical: 'center' },
+            border: {
+              top: { style: 'thin', color: { rgb: '9CA3AF' } },
+              bottom: { style: 'thin', color: { rgb: '9CA3AF' } },
+              left: { style: 'thin', color: { rgb: '9CA3AF' } },
+              right: { style: 'thin', color: { rgb: '9CA3AF' } },
+            },
+          }
+        }
+      }
+    }
+
+    // Set column widths so text is not cut off
+    const widths = [18, 40, 18, 18]
+    for (let i = 0; i < widths.length; i++) {
+      const colRef = XLSX.utils.encode_col(i)
+      if (!ws['!cols']) ws['!cols'] = []
+      const width = widths[i]
+      if (width !== undefined) {
+        ws['!cols'][i] = { width }
       }
     }
 
     XLSX.utils.book_append_sheet(wb, ws, 'Template HPP')
 
-    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellStyles: true })
     const blob = new Blob([buf], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })
@@ -572,6 +614,19 @@ export default function ResultsSection({
     const file = e.target.files?.[0]
     if (!file) return
 
+    // Validasi ekstensi file
+    if (!file.name.match(/\.(xlsx|csv)$/i)) {
+      alert('Format file tidak didukung. Silakan unggah file .xlsx atau .csv.')
+      return
+    }
+
+    // Validasi ukuran maksimal 15 MB
+    const MAX_SIZE_MB = 15
+    if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+      alert(`File terlalu besar (maksimal ${MAX_SIZE_MB} MB).`)
+      return
+    }
+
     const reader = new FileReader()
     reader.onload = (event) => {
       try {
@@ -583,7 +638,8 @@ export default function ResultsSection({
         if (!sheetName) return
         const ws = wb.Sheets[sheetName]
         if (!ws) return
-        const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
+        // raw: true agar nilai cell dibaca mentah (angka/string polos), bukan objek style
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true })
 
         if (rows.length < 2) {
           alert('File tidak memiliki data yang cukup.')
@@ -592,21 +648,46 @@ export default function ResultsSection({
 
         /** @type {string[]} */
         const header = rows[0]
+
+        // Ekstrak nilai cell secara aman (handle objek {t, v} dari xlsx-js-style)
+        /** @param {any} val */
+        const cellValue = (val) => {
+          if (val == null) return ''
+          if (typeof val === 'object' && val !== null) {
+            return val.v != null ? String(val.v) : String(val)
+          }
+          return String(val)
+        }
+
         /** @param {string[]} keywords */
         const findCol = (keywords) =>
           header.findIndex((h) => {
-            const label = String(h || '').toLowerCase()
+            const label = cellValue(h || '').toLowerCase().trim()
             return keywords.some((k) => label.includes(k))
           })
 
-        const skuCol = findCol(['sku', 'kode'])
-        const nameCol = findCol(['nama', 'produk'])
-        const hppCol = findCol(['hpp', 'modal'])
-        const packingCol = findCol(['packing'])
+        // Deteksi kolom dengan kata kunci yang lebih fleksibel
+        const skuCol = findCol(['sku', 'kode', 'kode sku', 'kode produk', 'kode barang'])
+        const nameCol = findCol(['nama', 'produk', 'nama produk', 'barang', 'item'])
+        const hppCol = findCol(['hpp', 'modal', 'harga modal', 'harga beli', 'cost'])
+        const packingCol = findCol(['packing', 'biaya packing', 'ongkir packing', 'packing cost'])
 
         if (skuCol === -1 && nameCol === -1) {
           alert('Kolom SKU atau Nama Produk tidak ditemukan dalam file.')
           return
+        }
+
+        // Bersihkan nilai mata uang: "Rp 15.000" -> 15000, "15.000,00" -> 15000
+        /** @param {string} val */
+        const parseRupiah = (val) => {
+          if (val == null || val === '') return 0
+          let s = String(val)
+          s = s.replace(/Rp\s*/i, '')
+          s = s.replace(/\s/g, '')
+          s = s.replace(/\./g, '')
+          s = s.replace(',', '.')
+          const n = Number(s)
+          return isFinite(n) ? n : 0
         }
 
         const nextHpp = { ...hppInputs }
@@ -616,31 +697,41 @@ export default function ResultsSection({
 
         for (let i = 1; i < rows.length; i++) {
           const row = rows[i]
-          if (!row || row.length === 0) continue
+          if (!row || row.every((cell) => cell == null || String(cell).trim() === '')) continue
 
-          const sku = skuCol >= 0 ? String(row[skuCol] || '').trim() : ''
-          const name = nameCol >= 0 ? String(row[nameCol] || '').trim() : ''
-          const hppVal = hppCol >= 0 ? String(row[hppCol] || '').trim() : ''
-          const packingVal = packingCol >= 0 ? String(row[packingCol] || '').trim() : ''
+          const sku = skuCol >= 0 ? cellValue(row[skuCol]).trim() : ''
+          const name = nameCol >= 0 ? cellValue(row[nameCol]).trim() : ''
+          const hppVal = hppCol >= 0 ? cellValue(row[hppCol]).trim() : ''
+          const packingVal = packingCol >= 0 ? cellValue(row[packingCol]).trim() : ''
 
           if (!sku && !name) continue
 
           const product = products.find((p) => {
             const pSku = String(p.sku || '').trim()
             const pName = String(resolveProductName(p) || p.name || '').trim()
-            if (sku && pSku && pSku.toLowerCase() === sku.toLowerCase()) return true
-            if (name && pName && pName.toLowerCase() === name.toLowerCase()) return true
+
+            // Match by SKU — abaikan placeholder '-' (tidak valid sebagai SKU asli)
+            if (sku && sku !== '-' && pSku && pSku.toLowerCase() === sku.toLowerCase()) return true
+
+            // Match by name — hapus suffix "(SKU)" dari nama impor agar cocok dengan nama produk asli
+            if (name && pName) {
+              const cleanImportName = name.replace(/\s*\([^)]*\)\s*$/, '').trim()
+              const cleanProductName = pName.replace(/\s*\([^)]*\)\s*$/, '').trim()
+              if (cleanImportName && cleanProductName && cleanImportName.toLowerCase() === cleanProductName.toLowerCase()) return true
+            }
+
             return false
           })
 
           if (product) {
-            const id = String(product.id)
+            const id = product.id != null ? String(product.id) : null
+            if (!id) continue
             if (hppVal !== '') {
-              nextHpp[id] = hppVal
+              nextHpp[id] = String(parseRupiah(hppVal))
               totalImported++
             }
             if (packingVal !== '') {
-              nextPacking[id] = Number(packingVal) || 0
+              nextPacking[id] = parseRupiah(packingVal)
               totalImported++
             }
             matched++
@@ -649,7 +740,9 @@ export default function ResultsSection({
 
         // Terapkan nilai HPP & Packing ke setiap produk agar input di layar terisi
         products.forEach((p) => {
-          const id = String(p.id)
+          // Hindari kolisi kunci jika product.id undefined/null (semua jadi "undefined")
+          const id = p.id != null ? String(p.id) : null
+          if (!id) return
           const mem = nextHpp[id]
           const pack = nextPacking[id]
           if (mem !== undefined && mem !== hppInputs[id]) {
@@ -669,8 +762,9 @@ export default function ResultsSection({
         } else {
           alert('Tidak ada produk yang cocok dengan SKU/Nama Produk dalam file.')
         }
-      } catch {
-        alert('Gagal membaca file Excel. Pastikan format file benar (.xlsx atau .csv).')
+      } catch (err) {
+        console.error('Import HPP error:', err)
+        alert('Gagal membaca file Excel. Pastikan file tidak korup dan formatnya .xlsx atau .csv.')
       }
     }
     reader.readAsArrayBuffer(file)
@@ -911,7 +1005,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v5.9-tiktok-adj-final
+              v6.1-ui-layout
             </span>
           </p>
         </div>
@@ -959,6 +1053,44 @@ const borderGlowStyle = `
             <p className={`text-xs ${auditValidation?.textColor || 'text-green-600'} mt-1`}>
               {auditValidation?.description || 'Setiap angka adalah penjumlahan eksak dari baris-baris valid — tidak ada estimasi.'}
             </p>
+          </div>
+        </div>
+
+        {/* Baris Ringkasan Operasional Singkat (Area Gratis — di bawah 4 kartu utama) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
+            <div className="flex items-center gap-2 mb-1">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Total Pesanan Selesai</h4>
+            </div>
+            <p className="text-2xl font-bold text-emerald-700">{summary?.totalUnitsSuccess || 0}</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">Pesanan dengan status sukses</p>
+          </div>
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
+            <div className="flex items-center gap-2 mb-1">
+              <Truck className="w-4 h-4 text-blue-600" />
+              <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Total Produk Terjual</h4>
+            </div>
+            <p className="text-2xl font-bold text-blue-700">
+              {(products || []).reduce((acc, p) => acc + Number(p.unitsSold || 0), 0)}
+            </p>
+            <p className="text-[10px] text-slate-500 mt-0.5">Unit produk yang terjual</p>
+          </div>
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
+            <div className="flex items-center gap-2 mb-1">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Total Pesanan Retur</h4>
+            </div>
+            <p className="text-2xl font-bold text-amber-700">{summary?.totalUnitsReturned || 0}</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">Pesanan retur / batal</p>
+          </div>
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
+            <div className="flex items-center gap-2 mb-1">
+              <svg className="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Rata-rata Potongan</h4>
+            </div>
+            <p className="text-2xl font-bold text-slate-700">{summary?.totalGross ? ((Math.abs(summary.totalGrossDeduction || 0) / summary.totalGross) * 100).toFixed(1) : 0}%</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">dari omzet kotor</p>
           </div>
         </div>
 
@@ -1089,21 +1221,21 @@ const borderGlowStyle = `
           </div>
 
           {/* Kontrol Bulk Packing & Template HPP/Packing */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 sm:p-4">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-700 rounded-lg p-3 sm:p-4 shadow-sm">
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Bulk Packing (Rp):</span>
+              <span className="text-xs font-bold text-slate-700 whitespace-nowrap">Bulk Packing (Rp):</span>
               <input
                 type="text"
                 inputMode="numeric"
                 value={bulkPackingValue}
                 onChange={(e) => setBulkPackingValue(e.target.value)}
-                className="w-24 px-2 py-1.5 text-right bg-white border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
+                className="w-24 px-2 py-1.5 text-right bg-white border border-slate-600 rounded focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none text-sm font-bold"
                 placeholder="0"
               />
               <button
                 onClick={handleBulkPackingApply}
                 disabled={products.length === 0}
-                className="px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-2 px-3 py-1.5 bg-amber-600 text-white border border-amber-900 rounded shadow-sm text-xs font-semibold hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 <Copy className="w-3 h-3" /> Terapkan ke Semua
               </button>
@@ -1113,11 +1245,11 @@ const borderGlowStyle = `
                 onClick={handleExportHppTemplate}
                 disabled={products.length === 0}
                 title="Unduh Template HPP & Packing"
-                className={`px-2.5 py-1.5 rounded text-xs font-semibold transition shadow-sm ${products.length === 0 ? 'bg-slate-100 text-slate-400 border-slate-200 disabled:cursor-not-allowed' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'}`}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded shadow-sm text-xs font-semibold border transition-colors ${products.length === 0 ? 'bg-slate-100 text-slate-400 border-slate-200 disabled:cursor-not-allowed' : 'bg-emerald-600 text-white border-emerald-900 hover:bg-emerald-700'}`}
               >
                 <Download className="w-3 h-3" /> Template HPP
               </button>
-              <label className="cursor-pointer px-2.5 py-1.5 rounded text-xs font-semibold transition shadow-sm bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100">
+              <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-1.5 rounded shadow-sm text-xs font-semibold border transition-colors bg-violet-600 text-white border-violet-900 hover:bg-violet-700">
                 <Upload className="w-3 h-3" /> Import HPP
                 <input
                   type="file"
@@ -1319,9 +1451,14 @@ const borderGlowStyle = `
               .concat(claimsAny)
               .some((c) => (c.difference || 0) > 0)) && (
               <div ref={shippingDiffSectionRef} className="mt-8 shrink-0 border border-blue-200 bg-blue-50/40 rounded-xl p-4 sm:p-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Truck className="w-5 h-5 text-blue-600" />
-                  <h4 className="font-bold text-blue-700">Rincian Selisih Ongkir (Beban Penjual)</h4>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Truck className="w-5 h-5 text-blue-600" />
+                    <h4 className="font-bold text-blue-700">Rincian Selisih Ongkir (Beban Penjual)</h4>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
+                    {((Array.isArray(summary?.shippingDifferenceItems) ? summary.shippingDifferenceItems : []).concat(claimsAny).filter((item, idx, self) => idx === self.findIndex((i) => i.orderId === item.orderId && i.product === item.product && i.difference === item.difference)).filter((c) => (c.difference || 0) > 0).length)} pesanan selisih ongkir
+                  </span>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
                   Semua baris file dengan selisih ongkir beban penjual (Order reguler + penyesuaian ongkir/berat).
@@ -1329,9 +1466,9 @@ const borderGlowStyle = `
                 <table className="w-full text-sm border border-blue-200">
                   <thead className="bg-blue-50">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Produk</th>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">No. Pesanan</th>
                       <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">SKU</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Nama Produk</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">No. Pesanan</th>
                       <th className="px-4 py-3 text-right text-xs font-semibold text-blue-700 uppercase border-b border-blue-200">Nominal (Rp)</th>
                     </tr>
                   </thead>
@@ -1348,9 +1485,9 @@ const borderGlowStyle = `
                       .filter((c) => (c.difference || 0) > 0)
                       .map((c, idx) => (
                         <tr key={`${c.orderId || '-'}ongkir-${idx}`}>
+                          <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
                           <td className="px-4 py-3 text-gray-900 font-medium">{resolveShippingProductName(c)}</td>
                           <td className="px-4 py-3 text-gray-600">{c.orderId || '-'}</td>
-                          <td className="px-4 py-3 text-gray-600">{c.sku || '-'}</td>
                           <td className="px-4 py-3 text-right text-blue-600 font-semibold">
                             {formatRupiah(c.difference)}
                           </td>
@@ -1434,7 +1571,7 @@ const borderGlowStyle = `
                       <button
                         onClick={handleDownloadExcel}
                         disabled={products.length === 0}
-                        className={`px-2 py-1 rounded-md text-xs font-medium transition shadow-sm bg-black text-white border-black hover:bg-gray-800 disabled:opacity-50 ${products.length === 0 ? 'cursor-not-allowed' : ''}`}
+                        className={`inline-flex items-center gap-2 px-2 py-1 rounded-md text-xs font-medium transition shadow-sm bg-black text-white border border-black hover:bg-gray-800 disabled:opacity-50 ${products.length === 0 ? 'cursor-not-allowed' : ''}`}
                       >
                         <Download className="w-3 h-3" /> Download File
                       </button>
