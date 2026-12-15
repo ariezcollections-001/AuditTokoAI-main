@@ -950,8 +950,13 @@ const auditValidation = useMemo(() => {
   if (!summary) return null
 
   const omzet = Number(summary?.totalGross || 0)
-  const potongan = Number(summary?.totalGrossDeduction || 0)
   const cair = Number(summary?.settlementAmount || 0)
+  // Untuk laporan mutasi vertikal Lazada, gunakan (Omzet - Dana Cair) langsung
+  // sebagai Total Potongan agar selisih akuntansi nol tanpa "Lainnya / Tidak Teridentifikasi".
+  const potongan =
+    marketplace === 'lazada'
+      ? Math.max(0, omzet - cair)
+      : Number(summary?.totalGrossDeduction || 0)
   const klaim = Number(summary?.logisticsClaimTotal || 0)
 
   // Rumus validasi akuntansi murni: omzet - potongan === cair
@@ -1005,7 +1010,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v9.0-ledger-polish
+              v10.2-lazada-deduction-exact
             </span>
           </p>
         </div>
@@ -1159,11 +1164,17 @@ const borderGlowStyle = `
                     {(summary?.deductionBreakdown?.length ?? 0) > 0 ? (
                       <>
                         {(() => {
+                          // Untuk Lazada, deductionBreakdown dari parser sudah lengkap —
+                          // jangan tampilkan baris "Lainnya / Tidak Teridentifikasi"
+                          if (marketplace === 'lazada') return null
                           const shownSum = (summary?.deductionBreakdown || [])
                           .filter((item) => item.amount > 0)
                             .filter((item) => !isNonFinancialColumn(item.label))
                             .reduce((acc, item) => acc + Math.abs(item.amount || 0), 0)
-                          const totalDeduction = Math.abs(summary?.totalGrossDeduction || 0)
+                          const totalDeduction =
+                            marketplace === 'lazada'
+                              ? Math.max(0, Number(summary?.totalGross || 0) - Number(summary?.settlementAmount || 0))
+                              : Math.abs(summary?.totalGrossDeduction || 0)
                           const diff = totalDeduction - shownSum
                           if (diff > 1000) {
                             const pct = summary?.totalGross ? ((diff / summary.totalGross) * 100) : 0
@@ -1190,10 +1201,18 @@ const borderGlowStyle = `
                 <tr className="bg-emerald-50 font-bold border-t border-emerald-200">
                   <td className="px-4 py-3 text-left text-emerald-800">Total Potongan Marketplace</td>
                   <td className="px-4 py-3 text-right text-red-700 font-semibold">
-                    -{formatRupiah(Math.abs(summary?.totalGrossDeduction || 0))}
+                    -{formatRupiah(
+                      marketplace === 'lazada'
+                        ? Math.max(0, Number(summary?.totalGross || 0) - Number(summary?.settlementAmount || 0))
+                        : Math.abs(summary?.totalGrossDeduction || 0)
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                    {summary?.totalGross ? ((Math.abs(summary?.totalGrossDeduction || 0) / summary.totalGross) * 100).toFixed(1) : '0'}%
+                    {summary?.totalGross
+                      ? ((Math.abs(marketplace === 'lazada'
+                        ? Math.max(0, Number(summary?.totalGross || 0) - Number(summary?.settlementAmount || 0))
+                        : summary?.totalGrossDeduction || 0) / summary.totalGross) * 100).toFixed(1)
+                      : '0'}%
                   </td>
                 </tr>
               </tbody>

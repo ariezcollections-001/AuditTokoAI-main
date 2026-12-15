@@ -1843,7 +1843,9 @@ const HEADER_KEYWORDS = [
   'sku', 'ongkir', 'commission', 'biaya', 'refund', 'retur',
   'resi', 'tracking', 'pembeli', 'buyer',
   // Ledger / mutasi saldo vertikal headers
-  'kredit', 'debit', 'tipe', 'saldo', 'keterangan', 'nomor invoice'
+  'kredit', 'debit', 'tipe', 'saldo', 'keterangan', 'nomor invoice',
+  // Lazada Account Statement headers (single-amount format)
+  'fee name', 'amount', 'transaction date'
 ]
 
 /**
@@ -4325,7 +4327,7 @@ function detectMarketplace(headers) {
   const shopeeKeys = ['biaya gratis ongkir xtra', 'free shipping xtra', 'biaya layanan gratis ongkir xtra', 'ongkir dibayar pembeli', 'total penghasilan', 'no. pesanan', 'harga asli produk']
   const tiktokKeys = ['order status', 'type', 'total revenue', 'total settlement amount', 'logistics adjustment', 'order adjustment id', 'seller discounts', 'platform shipping fee discount']
   const tokopediaKeys = ['biaya layanan', 'bebas ongkir', 'pendapatan bersih', 'harga jual', 'no invoice', 'total dana diterima']
-  const lazadaKeys = ['item price credit', 'payment fee', 'shipping fee', 'order number', 'payout amount', 'seller sku lazada']
+  const lazadaKeys = ['item price credit', 'payment fee', 'shipping fee', 'order number', 'payout amount', 'seller sku lazada', 'fee name']
   const bukalapakKeys = ['nilai transaksi', 'potongan komisi', 'dana diteruskan', 'kode transaksi', 'dana remit', 'id tagihan']
   const blibliKeys = ['dana diterima', 'net settlement', 'potongan komisi', 'merchant sku', 'blibli sku', 'harga jual', 'subsidi ongkir', 'blibli', 'merchant code', 'blibli sku', 'no. paket', 'biaya komisi kategori']
   const zaloraKeys = ['payout amount', 'net payout', 'commission', 'seller sku', 'zalora sku', 'unit price', 'paid price', 'item price']
@@ -6989,9 +6991,16 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
   const colKeterangan = findCol(headers, ['keterangan', 'deskripsi', 'description', 'remark', 'keterangan transaksi'])
   const colSaldo = findCol(headers, ['saldo akhir', 'saldo', 'balance'])
   const colQty = findCol(headers, ['jumlah', 'qty', 'quantity', 'terjual'])
+  // Lazada Account Statement single-amount columns
+  const colFeeName = findCol(headers, ['fee name', 'biaya', 'keterangan', 'deskripsi', 'description'])
+  const colAmount = findCol(headers, ['amount', 'nominal'])
+  const colOrderIdLazada = findCol(headers, ['order no', 'order id', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'nomor invoice', 'no invoice', 'invoice'])
+  const isLazadaSingleAmount = !!(colFeeName && colAmount && colOrderIdLazada)
   const invoiceGroups = new Map()
   for (const row of rows) {
-    const invoice = colInvoice ? String(row[colInvoice] || '').trim() : ''
+    const invoice = (isLazadaSingleAmount && colOrderIdLazada)
+      ? String(row[colOrderIdLazada] || '').trim()
+      : (colInvoice ? String(row[colInvoice] || '').trim() : '')
     if (!invoice) continue
     if (!invoiceGroups.has(invoice)) invoiceGroups.set(invoice, [])
     invoiceGroups.get(invoice).push(row)
@@ -7020,11 +7029,108 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
     let productName = ''
     let productSku = ''
     let productPrice = 0
+    // Lazada shipping accumulators per order group (single-amount format)
+    let shippingBuyerTotal = new Decimal(0)
+    let shippingChargedTotal = new Decimal(0)
     const normOid = normalizeOrderId(invoice)
     const orderItems = (orderProductMap instanceof Map)
       ? (orderProductMap.get(normOid) || [])
       : (orderProductMap[normOid] || orderProductMap[invoice] || [])
     for (const row of groupRows) {
+      // === Lazada Account Statement: single-amount + Fee Name format ===
+      if (isLazadaSingleAmount) {
+        const feeName = String(row[colFeeName] || '').trim()
+        const feeNameLower = feeName.toLowerCase()
+        const amountVal = D(parseNumberUniversal(row[colAmount] || 0))
+        const lazOrderId = colOrderIdLazada ? String(row[colOrderIdLazada] || '').trim() : ''
+        const lazInvoice = lazOrderId || invoice
+
+        // Akumulasi total kredit/debit dari kolom Amount tunggal (nilai bertanda + / -)
+        if (amountVal.greaterThan(0)) {
+          totalKredit = D_ADD(totalKredit, amountVal)
+          invoiceKredit = D_ADD(invoiceKredit, amountVal)
+        } else if (amountVal.lessThan(0)) {
+          totalDebit = D_ADD(totalDebit, amountVal.abs())
+          invoiceDebit = D_ADD(invoiceDebit, amountVal.abs())
+        }
+        invoiceQty += 1
+
+        if (!productName && feeName) productName = feeName
+        if (!productSku && row[colInvoice]) productSku = String(row[colInvoice]).trim()
+
+        // 2b: Item Price Credit - Refund (negatif penuh) → keluarkan dari omzet,
+        // jangan masukkan ke deductionBreakdown
+        if (/item price credit - refund/i.test(feeNameLower)) {
+          hasPengembalianDana = true
+          continue
+        }
+
+        // Item Price Credit (positif) → dasar Total Omzet Kotor
+        if (/item price credit/i.test(feeNameLower) && amountVal.greaterThan(0)) {
+          hasPenjualan = true
+          invoiceGross = D_ADD(invoiceGross, amountVal)
+          continue
+        }
+
+        // 2c: Akumulasi ongkir per pesanan (net shipping dihitung setelah loop selesai)
+        if (/shipping fee paid by customer/i.test(feeNameLower)) {
+          shippingBuyerTotal = D_ADD(shippingBuyerTotal, amountVal)
+          continue
+        }
+        if (/shipping fee \(charged by lazada\)/i.test(feeNameLower)) {
+          shippingChargedTotal = D_ADD(shippingChargedTotal, amountVal)
+          continue
+        }
+
+        // 2d: Return Shipping Fee (negatif) → Biaya Hangus Akibat Retur + rincian barang retur
+        if (/return shipping fee/i.test(feeNameLower)) {
+          const returAbs = D_TO_NUM(amountVal.abs())
+          totalRefundCosts = D_ADD(totalRefundCosts, amountVal.abs())
+          const returMapKey = 'biaya hangus akibat retur'
+          if (!deductionBreakdownMap[returMapKey]) {
+            deductionBreakdownMap[returMapKey] = { label: 'Biaya Hangus Akibat Retur', amount: 0 }
+          }
+          deductionBreakdownMap[returMapKey].amount += returAbs
+          const { pn, sku, hargaProduk } = resolveProductInfo(lazInvoice, orderItems)
+          let unitPrice = 0
+          if (orderItems && orderItems.length > 0) {
+            const item = orderItems[0]
+            const itemQty = item.qty || 1
+            if (item.skuUnitOriginalPrice) {
+              unitPrice = item.skuUnitOriginalPrice
+            } else if (item.orderAmount) {
+              unitPrice = item.orderAmount / itemQty
+            } else if (item.price) {
+              unitPrice = item.price
+            }
+          }
+          returnedOrders.push({
+            orderId: lazInvoice || '-',
+            productName: pn || '-',
+            sku: sku || '-',
+            quantity: 1,
+            refundAmount: returAbs,
+            returnCost: returAbs,
+            status: 'returned',
+            productPrice: unitPrice || productPrice || hargaProduk,
+            originalProductPrice: unitPrice || productPrice || hargaProduk
+          })
+          continue
+        }
+
+        // 2e: Semua baris potongan lain bernilai negatif → pakai Fee Name asli sebagai label
+        if (amountVal.lessThan(0)) {
+          const mapKey = feeNameLower
+          if (!deductionBreakdownMap[mapKey]) {
+            deductionBreakdownMap[mapKey] = { label: feeName, amount: 0 }
+          }
+          deductionBreakdownMap[mapKey].amount += D_TO_NUM(amountVal.abs())
+          continue
+        }
+
+        continue
+      }
+
       const tipe = String(row[colTipe] || '').trim()
       const keterangan = String(row[colKeterangan] || '').trim()
       const kreditVal = D(row[colKredit])
@@ -7127,6 +7233,36 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
         deductionBreakdownMap[mapKey].amount += D_TO_NUM(debitVal)
       }
     }
+
+    // 2c: Lazada — hitung selisih bersih ongkir per pesanan setelah semua baris diproses
+    if (isLazadaSingleAmount) {
+      const netShipping = D_ADD(shippingBuyerTotal, shippingChargedTotal)
+      if (netShipping.lessThan(0)) {
+        const diffAbs = netShipping.abs()
+        shippingDifferenceTotal = D_ADD(shippingDifferenceTotal, diffAbs)
+        const shippingMapKey = 'selisih ongkir'
+        if (!deductionBreakdownMap[shippingMapKey]) {
+          deductionBreakdownMap[shippingMapKey] = { label: 'Selisih Ongkir', amount: 0 }
+        }
+        deductionBreakdownMap[shippingMapKey].amount += D_TO_NUM(diffAbs)
+        const { pn, sku, hargaProduk } = resolveProductInfo(invoice, orderItems)
+        productName = productName || pn
+        productSku = productSku || sku
+        productPrice = productPrice || hargaProduk
+        const diffItem = {
+          orderId: invoice || '-',
+          product: productName || '-',
+          sku: productSku || '-',
+          resi: '-',
+          difference: D_TO_NUM(diffAbs),
+          shippingDiffSource: 'Selisih Ongkir',
+          type: 'shipping_difference'
+        }
+        shippingDifferenceItems.push(diffItem)
+        claims.push(diffItem)
+      }
+    }
+
     if (hasPenjualan && !hasPengembalianDana) {
       totalGross = D_ADD(totalGross, invoiceGross)
       totalOrders += 1
@@ -7165,7 +7301,8 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
           p.unitsSoldSuccess += itemQty
           p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), new Decimal(itemGross)))
           p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), new Decimal(itemKredit)))
-          p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), new Decimal(itemKredit)))
+          // Net settlement per SKU = kredit − debit (proporsional), bukan kredit saja
+          p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), new Decimal(itemKredit).minus(new Decimal(itemDebit))))
           p.marketplaceFees += itemDebit
           totalUnits += itemQty
         }
@@ -7193,7 +7330,7 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
         p.unitsSoldSuccess += Math.max(invoiceQty || 1, 1)
         p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), invoiceGross))
         p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), invoiceKredit))
-        p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), invoiceKredit))
+        p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), invoiceKredit.minus(invoiceDebit)))
         p.marketplaceFees += D_TO_NUM(invoiceDebit)
       }
     }
@@ -7207,8 +7344,8 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
     const units = p.unitsSold || 1
     const grossAmount = units > 0 ? p.grossRevenue / units : 0
     const deductionAmount = units > 0 ? p.marketplaceFees / units : 0
-    const settlementAmount = units > 0 ? p.settlementAmount / units : 0
-    return { ...p, grossAmount, deductionAmount, settlementAmount }
+    const settlementAmountPerPcs = units > 0 ? p.settlementAmount / units : 0
+    return { ...p, grossAmount, deductionAmount, settlementAmountPerPcs }
   })
   const totalGrossNum = D_TO_NUM(totalGross)
   const netSettlementNum = D_TO_NUM(netSettlement)
@@ -7250,7 +7387,23 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
   const hasDebit = [...headerSet].some(h => h.includes('debit'))
   const hasSaldo = [...headerSet].some(h => h.includes('saldo akhir') || h.includes('saldo (rp)') || h.includes('balance') || h.includes('saldo'))
 
+  // Lazada Account Statement single-amount format: headers contain
+  // 'fee name' + 'amount' + order id column, but no kredit/debit/saldo.
+  const hasLazadaFeeName = [...headerSet].some(h => h.includes('fee name'))
+  const hasLazadaAmount = [...headerSet].some(h => h.includes('amount'))
+  const hasLazadaOrderId = [...headerSet].some(h =>
+    h.includes('order no') || h.includes('order id') || h.includes('no. pesanan') ||
+    h.includes('no pesanan') || h.includes('nomor pesanan') || h.includes('no order') ||
+    h.includes('nomor order') || h.includes('nomor invoice') || h.includes('no invoice') ||
+    h.includes('invoice')
+  )
+  const isLazadaSingleAmount = hasLazadaFeeName && hasLazadaAmount && hasLazadaOrderId
+
   if (hasTipeTransaksi && hasKredit && hasDebit && hasSaldo) {
+    return processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
+  }
+
+  if (isLazadaSingleAmount) {
     return processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
   }
 
@@ -7282,7 +7435,8 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
     variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
     orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk', 'harga awal produk (idr)', 'harga awal (idr)'],
     shippingFeeAfterDiscount: ['shipping fee after discount', 'ongkir setelah diskon', 'biaya pengiriman setelah diskon', 'shipping fee net', 'ongkir bersih'],
-    skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price'],
+    skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price', 'unit price', 'harga satuan', 'paid price'],
+    orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk', 'harga awal produk (idr)', 'harga awal (idr)'],
   }
 
   const resolveCol = (row, key, aliasList) => {
@@ -7387,19 +7541,23 @@ function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles, deductionBre
     let orderItems = []
     if (hasOrderFiles && p.orderId && orderMap && orderMap.has(p.orderId)) {
       orderItems = orderMap.get(p.orderId)
-      // Cari order item yang cocok berdasarkan SKU atau nama produk
-      matchedItem = orderItems.find(oi =>
+      // Cari SEMUA order item yang cocok dengan SKU atau nama produk ini
+      // (bukan hanya satu item) agar kuantitas multi-baris dalam satu pesanan
+      // dapat diakumulasikan dengan benar.
+      matchedItems = orderItems.filter(oi =>
         (p.sku && p.sku !== '-' && oi.sku && oi.sku !== '-' && oi.sku === p.sku) ||
         (p.name && oi.name && String(oi.name).trim() === String(p.name).trim())
-      ) || orderItems[0]
-      if (matchedItem && matchedItem.qty && matchedItem.qty > 0) {
-        unitsToAdd = matchedItem.qty
-      } else {
-        unitsToAdd = p.unitsSold || 0
-      }
-      // Catat kolom potongan dari baris order yang diekspansi ke deductionBreakdownMap
-      if (matchedItem && matchedItem._deductions) {
-        const itemKey = `${p.orderId}::${orderItems.indexOf(matchedItem)}`
+      )
+      // Jika tidak ada yang cocok dengan SKU/nama, gunakan semua item dalam order (fallback)
+      if (matchedItems.length === 0) matchedItems = orderItems
+      // Jumlahkan qty dari semua item yang cocok (bukan hanya satu baris)
+      unitsToAdd = matchedItems.reduce((sum, oi) => sum + (oi.qty || 0), 0)
+      if (unitsToAdd === 0) unitsToAdd = p.unitsSold || 0
+      // Catat kolom potongan dari semua baris order yang diekspansi ke deductionBreakdownMap
+      // (hindari double-count pada multi-SKU order dengan processedOrderItemKeys)
+      matchedItems.forEach((matchedItem, mi) => {
+        if (!matchedItem || !matchedItem._deductions) return
+        const itemKey = `${p.orderId}::${mi}`
         if (!processedOrderItemKeys.has(itemKey)) {
           processedOrderItemKeys.add(itemKey)
           for (const [colName, val] of Object.entries(matchedItem._deductions)) {
@@ -7410,7 +7568,7 @@ function applyAutoMergeAndGrouping(result, orderMap, hasOrderFiles, deductionBre
             deductionBreakdownMap[labelKey].amount += val
           }
         }
-      }
+      })
     } else {
       unitsToAdd = p.unitsSold || 0
     }

@@ -10,6 +10,7 @@ import ResultsSection from './components/ResultsSection'
 import Footer from './components/Footer'
 import AuditHistoryList from './components/AuditHistoryList'
 import AiChatWidget from './components/AiChatWidget'
+import Decimal from 'decimal.js'
 import { calculateAnalysis, smartMapHeaders, formatRupiah, dispatchParseReport, parseNumberUniversal, applyAutoMergeAndGrouping, buildOrderProductMap, normalizeOrderId } from './lib/analysis.cjs'
 import {
   idbSave,
@@ -571,6 +572,7 @@ export default function Home() {
       setPackingCost(nextPackingCost)
       setPackingCostPerProduct(nextPackingCostPerProduct)
       setAdCost(nextAdCost)
+      setMarketplace(effectiveMarketplace)
 
       // Bersihkan progres sesi di IndexedDB dengan data kosong/baru
       const now = Date.now()
@@ -878,7 +880,8 @@ export default function Home() {
               quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit', 'jumlah produk dibeli'],
               variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
               orderDate: ['order created time', 'created time', 'order date', 'tanggal pesanan', 'waktu pesanan', 'tanggal', 'date', 'order settled time', 'order creation date'],
-              orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk']
+              orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk'],
+              skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price', 'unit price', 'harga satuan', 'paid price']
             }
 
             const resolveColumn = (row, mapping, key, aliasList) => {
@@ -967,12 +970,15 @@ export default function Home() {
                 const orderAmtRaw = resolveColumn(row, omapping, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount)
                 const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0
 
+                const skuUnitPriceRaw = resolveColumn(row, omapping, 'skuUnitOriginalPrice', ORDER_COLUMN_ALIASES.skuUnitOriginalPrice)
+                const skuUnitOriginalPrice = skuUnitPriceRaw !== undefined ? parseNumberUniversal(skuUnitPriceRaw) : 0
+
                 totalOrderRows++
                 if (!orderProductMap[normOid]) {
                   totalUniqueOrderIds++
                   orderProductMap[normOid] = []
                 }
-                orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '', createdTime: createdTime || '', orderAmount: orderAmount })
+                orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '', createdTime: createdTime || '', orderAmount: orderAmount, skuUnitOriginalPrice })
               }
             }
 
@@ -1072,9 +1078,9 @@ export default function Home() {
                     name: finalName,
                     sku: matched.sku !== '-' ? matched.sku : p.sku,
                     variation: matched.variation || p.variation || '',
-                    // Gunakan qty dari file Order (matched.qty) agar total unit Terjual per SKU
-                    // menjumlahkan nilai qty asli, bukan hanya hitung baris transaksi.
-                    unitsSold: matched ? (matched.qty || p.unitsSold || 0) : (p.unitsSold || 0),
+                    // Lazada Settlement parser sudah mencakup qty yang akurat dari orderProductMap.
+                    // Jangan timpa dengan matched.qty dari satu baris order saja.
+                    unitsSold: effectiveMarketplace === 'lazada' ? (p.unitsSold || 0) : (matched ? (matched.qty || p.unitsSold || 0) : (p.unitsSold || 0)),
                   })
                 } else {
                   unmatchedCount++
@@ -1164,6 +1170,16 @@ export default function Home() {
 
             console.log('[DEBUG MERGE] final SKU count after group:', result.products.length)
 
+            // === Simpan total asli dari parser Lazada (hindari penimpaan) ===
+            if (effectiveMarketplace === 'lazada' && result.summary) {
+              result._lazadaSummarySnapshot = {
+                totalGross: result.summary.totalGross,
+                totalPotongan: result.summary.totalGrossDeduction,
+                totalSettlement: result.summary.settlementAmount,
+                deductionBreakdown: JSON.parse(JSON.stringify(result.summary.deductionBreakdown || []))
+              }
+            }
+
             // === Gabungkan returnedOrders dari file ORDER ke result.returnedOrders ===
             // File Order Shopee biasanya memiliki data pengembalian dana (retur) yang
             // lebih lengkap daripada file Income.released. Pastikan returnedOrders
@@ -1244,12 +1260,28 @@ export default function Home() {
                 // Ambil SKU: prioritas item yang memiliki SKU, kalau tidak ada ambil dari item pertama
                 const matchedSku = orderItems.find((oi) => oi.sku && oi.sku !== '-') || orderItems[0]
                 const finalSku = matchedSku.sku && matchedSku.sku !== '-' ? matchedSku.sku : (item.sku || '-')
+                // Cari order item yang cocok dengan SKU atau nama produk item ini
+                // (untuk mengisi quantity dan harga produk asli pada tabel retur)
+                const matchedItem = orderItems.find(oi =>
+                  (item.sku && item.sku !== '-' && oi.sku && oi.sku !== '-' && oi.sku === item.sku) ||
+                  (item.productName && oi.name && String(oi.name).trim() === String(item.productName).trim())
+                ) || orderItems[0]
                 // Isi properti yang dibaca oleh tabel retur (HppInputTable): productName, sku
                 if (item.productName !== undefined) {
                   if (finalName) item.productName = finalName
                 }
                 if (item.sku !== undefined) {
                   if (finalSku && finalSku !== '-') item.sku = finalSku
+                }
+                // Isi quantity (Jumlah PCS) dan harga produk asli dari file Order
+                if (item.quantity !== undefined && matchedItem && matchedItem.qty) {
+                  item.quantity = matchedItem.qty
+                }
+                if (item.productPrice !== undefined && matchedItem && matchedItem.skuUnitOriginalPrice) {
+                  item.productPrice = matchedItem.skuUnitOriginalPrice
+                }
+                if (item.originalProductPrice !== undefined && matchedItem && matchedItem.skuUnitOriginalPrice) {
+                  item.originalProductPrice = matchedItem.skuUnitOriginalPrice
                 }
                 // Isi properti yang dibaca oleh tabel selisih ongkir (ResultsSection): product, sku
                 if (item.product !== undefined) {
@@ -1287,9 +1319,10 @@ export default function Home() {
           }
         }
 
-        // === Apply Auto-Merge & Grouping for Shopee (single-file & multi-file) ===
-        // Ensures products are grouped by SKU and matched against orderProductMap
-        // (from Shopee_Order_all / All Orders file) so each product shows on its own row.
+        // === Apply Auto-Merge & Grouping (skip untuk Lazada) ===
+        // Lazada parser sudah menghasilkan totalGross, totalSettlement,
+        // dan deductionBreakdown yang 100% akurat — jangan timpa.
+        if (effectiveMarketplace !== 'lazada') {
         try {
           const orderMap = buildOrderProductMap(allUploadedFiles || [], effectiveMarketplace || 'shopee');
           // Rekonstruksi deductionBreakdownMap dari summary agar dapat diperbarui
@@ -1301,6 +1334,7 @@ export default function Home() {
           applyAutoMergeAndGrouping(result, orderMap, !!orderMap && orderMap.size > 0, deductionBreakdownMap);
         } catch (e) {
           console.warn('[AUTO-MERGE] applyAutoMergeAndGrouping skipped:', e.message);
+        }
         }
         // === Pastikan deductionBreakdown & shippingDifferenceItems dari hasil
         // parsing Settlement tetap utuh di result.summary setelah proses
@@ -1316,6 +1350,29 @@ export default function Home() {
             : []
         }
 
+
+        // === Kembalikan total asli parser Lazada (hindari penimpaan hasil penggabungan) ===
+        if (effectiveMarketplace === 'lazada' && result._lazadaSummarySnapshot && result.summary) {
+          const s = result._lazadaSummarySnapshot
+          result.summary.totalGross = s.totalGross
+          result.summary.totalGrossDeduction = s.totalPotongan
+          result.summary.settlementAmount = s.totalSettlement
+          result.summary.deductionBreakdown = s.deductionBreakdown
+          delete result._lazadaSummarySnapshot
+        }
+
+        // === Samakan totalDeductions & totalPotongan dengan (totalGross - totalSettlement) ===
+        // untuk laporan mutasi vertikal Lazada (atau ketika deductionBreakdown sudah cocok 100%)
+        // agar kartu Total Potongan Marketplace & Saldo Terverifikasi tidak menerima angka
+        // membesar dari penjumlahan selisih produk dan tanpa "Lainnya / Tidak Teridentifikasi".
+        if (result.summary) {
+          const totalGross = new Decimal(result.summary.totalGross || 0)
+          const settlementAmount = new Decimal(result.summary.settlementAmount || 0)
+          const totalDeductions = totalGross.minus(settlementAmount).toNumber()
+          result.summary.totalDeductions = totalDeductions
+          result.summary.totalPotongan = totalDeductions
+          result.summary.totalGrossDeduction = totalDeductions
+        }
 
         setAnalysisResult(normalizeAnalysisResult(result))
 

@@ -186,6 +186,19 @@ export default function UploadSection({
       return 'SETTLEMENT'
     }
 
+    // === Lazada Account Statement: Fee Name + Amount + Order No. → SETTLEMENT ===
+    const lazadaHasFeeName = allTexts.some(t => t.includes('fee name'))
+    const lazadaHasAmount = allTexts.some(t => t.includes('amount'))
+    const lazadaHasOrderId = allTexts.some(t =>
+      t.includes('order no') || t.includes('order id') || t.includes('no. pesanan') ||
+      t.includes('no pesanan') || t.includes('nomor pesanan') || t.includes('no order') ||
+      t.includes('nomor order') || t.includes('nomor invoice') || t.includes('no invoice') ||
+      t.includes('invoice')
+    )
+    if (lazadaHasFeeName && lazadaHasAmount && lazadaHasOrderId) {
+      return 'SETTLEMENT'
+    }
+
     const fname = String(fileName || '').toLowerCase()
     const nameHasSettlementKeywords = fname.includes('saldo penghasilan') ||
       fname.includes('settlement') ||
@@ -776,8 +789,12 @@ export default function UploadSection({
     console.log('[DEBUG MERGE] UploadSection: file roles:', results.map(f => ({ name: f.name, role: f.role })))
 
     // Setelah semua file diunggah, cari file SETTLEMENT utama untuk diproses
+    // File ORDER (termasuk Lazada_Order_Overview) HANYA digunakan sebagai
+    // pelengkap data produk/SKU (orderData) bagi file Settlement melalui
+    // orderProductMap — JANGAN diproses terpisah sebagai laporan Settlement
+    // mandiri yang memicu error "kolom Harga Jual dan Total Dana Cair tidak terdeteksi".
     const settlementFile = results.find((f) => f.role === 'SETTLEMENT')
-    if (settlementFile) {
+    if (settlementFile && settlementFile.role === 'SETTLEMENT') {
       const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence, adjustmentRows } = settlementFile
       try {
         await onFileProcessed(
