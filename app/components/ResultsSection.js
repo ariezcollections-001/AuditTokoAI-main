@@ -1005,7 +1005,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v8.2-tokopedia-gross-fix
+              v9.0-ledger-polish
             </span>
           </p>
         </div>

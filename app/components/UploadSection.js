@@ -164,6 +164,28 @@ export default function UploadSection({
     )
     const allTexts = [...headerTexts, ...rowTexts]
 
+    // === Deteksi Format Mutasi Saldo Vertikal (Ledger Mode) ===
+    // Header: Tipe Transaksi, Keterangan, Nomor Invoice, Kredit (Rp), Debit (Rp), Saldo Akhir (Rp)
+    // Deteksi untuk semua marketplace (Tokopedia, Shopee, TikTok, Lazada, Blibli, Zalora, dll.)
+    const ledgerHeaderKeywords = [
+      'tipe transaksi', 'jenis transaksi', 'transaction type',
+      'kredit (rp)', 'kredit', 'credit',
+      'debit (rp)', 'debit',
+      'saldo akhir', 'saldo (rp)', 'saldo', 'balance'
+    ]
+    const hasLedgerHeaders = allTexts.some(t =>
+      ledgerHeaderKeywords.some(kw => t.includes(kw))
+    )
+    const hasLedgerCombination = hasLedgerHeaders &&
+      allTexts.some(t => t.includes('kredit') || t.includes('credit')) &&
+      allTexts.some(t => t.includes('debit')) &&
+      (allTexts.some(t => t.includes('tipe transaksi') || t.includes('jenis transaksi') || t.includes('transaction type') || t.includes('tipe')) ||
+       allTexts.some(t => t.includes('saldo akhir') || t.includes('saldo (rp)') || t.includes('balance') || t.includes('saldo')))
+
+    if (hasLedgerCombination) {
+      return 'SETTLEMENT'
+    }
+
     const fname = String(fileName || '').toLowerCase()
     const nameHasSettlementKeywords = fname.includes('saldo penghasilan') ||
       fname.includes('settlement') ||

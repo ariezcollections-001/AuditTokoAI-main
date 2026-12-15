@@ -1841,7 +1841,9 @@ const HEADER_KEYWORDS = [
   'pesanan', 'order', 'invoice', 'produk', 'product', 'item',
   'harga', 'price', 'penghasilan', 'settlement', 'jumlah', 'qty',
   'sku', 'ongkir', 'commission', 'biaya', 'refund', 'retur',
-  'resi', 'tracking', 'pembeli', 'buyer'
+  'resi', 'tracking', 'pembeli', 'buyer',
+  // Ledger / mutasi saldo vertikal headers
+  'kredit', 'debit', 'tipe', 'saldo', 'keterangan', 'nomor invoice'
 ]
 
 /**
@@ -1957,6 +1959,64 @@ function scanAllSheets(workbook) {
         }
         continue
       }
+
+      // === Safety net: deteksi sheet ledger meskipun findHeaderRow gagal ===
+      // Baca seluruh baris dan periksa apakah baris pertama mengandung header ledger
+      const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1')
+      const firstRow = []
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: range.s.r, c: C })]
+        if (cell) {
+          firstRow.push(String(cell.w !== undefined ? cell.w : cell.v !== undefined ? cell.v : '').trim())
+        } else {
+          firstRow.push('')
+        }
+      }
+      const firstRowTexts = firstRow.map(h => h.toLowerCase())
+      const hasLedgerHeader = firstRowTexts.some(h =>
+        h.includes('tipe transaksi') || h.includes('jenis transaksi') || h.includes('transaction type') || h.includes('tipe')
+      ) && firstRowTexts.some(h =>
+        h.includes('kredit') || h.includes('credit')
+      ) && firstRowTexts.some(h =>
+        h.includes('debit')
+      ) && firstRowTexts.some(h =>
+        h.includes('saldo akhir') || h.includes('saldo (rp)') || h.includes('balance') || h.includes('saldo')
+      )
+
+      if (hasLedgerHeader) {
+        const ledgerRecords = []
+        for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+          const row = []
+          for (let C = range.s.c; C <= range.e.c; ++C) {
+            const cell = sheet[XLSX.utils.encode_cell({ r: R, c: C })]
+            if (cell) {
+              row.push(cell.w !== undefined ? cell.w : cell.v !== undefined ? cell.v : '')
+            } else {
+              row.push('')
+            }
+          }
+          ledgerRecords.push(row)
+        }
+        if (ledgerRecords.length > 0) {
+          const ledgerHeaders = firstRow
+          const ledgerObjRecords = ledgerRecords.map(row => {
+            const obj = {}
+            ledgerHeaders.forEach((h, i) => {
+              if (h !== '') obj[h] = row[i] !== undefined ? row[i] : ''
+            })
+            return obj
+          }).filter(obj => Object.keys(obj).length > 0)
+          allRecords.push(...ledgerObjRecords)
+          ledgerHeaders.forEach(h => allHeaders.add(h))
+          if (!mainSheetName || ledgerObjRecords.length > mainSheetRecordCount) {
+            mainSheetName = sheetName
+            mainSheetRecordCount = ledgerObjRecords.length
+          }
+          sheetInfo.push({ name: sheetName, type: 'transaction', headerRow: range.s.r, recordCount: ledgerObjRecords.length })
+        }
+        continue
+      }
+
       continue
     }
 
@@ -1989,6 +2049,20 @@ function scanAllSheets(workbook) {
     }).filter(obj => Object.keys(obj).length > 0)
 
     headers.forEach(h => allHeaders.add(h))
+
+    // === Deteksi sheet mutasi saldo vertikal (Ledger Mode) ===
+    // Sheet dengan kolom Tipe Transaksi / Kredit / Debit / Saldo Akhir
+    // diterima sebagai transaksi valid meski hanya memiliki 5–7 kolom.
+    const headerTexts = headers.map(h => String(h || '').toLowerCase().trim())
+    const isLedgerSheet = headerTexts.some(h =>
+      h.includes('tipe transaksi') || h.includes('jenis transaksi') || h.includes('transaction type') || h.includes('tipe')
+    ) && headerTexts.some(h =>
+      h.includes('kredit') || h.includes('credit')
+    ) && headerTexts.some(h =>
+      h.includes('debit')
+    ) && headerTexts.some(h =>
+      h.includes('saldo akhir') || h.includes('saldo (rp)') || h.includes('balance') || h.includes('saldo')
+    )
 
     const isAdjustment = lowerName.includes('penyesuaian') || lowerName.includes('adjustment')
     sheetInfo.push({ name: sheetName, type: isAdjustment ? 'adjustment' : 'transaction', headerRow: headerRowIdx, recordCount: records.length })
@@ -2206,8 +2280,21 @@ const initShopeeDeductionColumns = () => {
 
 initShopeeDeductionColumns()
 
-  // Kumpulkan semua nama kolom asli dari baris data untuk pencarian kolom potongan
+  // === Deteksi Format Mutasi Saldo Vertikal (Ledger Mode) ===
+  // Header: Tipe Transaksi, Keterangan, Nomor Invoice, Kredit (Rp), Debit (Rp), Saldo Akhir (Rp)
+  // Jika terdeteksi, proses sebagai Ledger Mode dan skip jalur parser menyamping.
   const allRowHeaders = rows.length > 0 ? Object.keys(rows[0]) : []
+  const headerSet = new Set(allRowHeaders.map(h => String(h || '').toLowerCase().trim()))
+  const hasTipeTransaksi = [...headerSet].some(h =>
+    h.includes('tipe transaksi') || h.includes('jenis transaksi') || h.includes('transaction type')
+  )
+  const hasKredit = [...headerSet].some(h => h.includes('kredit') || h.includes('credit'))
+  const hasDebit = [...headerSet].some(h => h.includes('debit'))
+  const hasSaldo = [...headerSet].some(h => h.includes('saldo akhir') || h.includes('saldo'))
+
+  if (hasTipeTransaksi && hasKredit && hasDebit && hasSaldo) {
+    return processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+  }
 
   /**
    * Temukan nama kolom asli (seperti di file Excel) untuk kunci potongan tertentu.
@@ -6875,7 +6962,297 @@ function nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost,
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
+function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap = {}) {
+  const products = {}
+  const claims = []
+  const returnedOrders = []
+  const shippingDifferenceItems = []
+  const deductionBreakdownMap = {}
+  const D = (v) => (v === null || v === undefined || v === '') ? new Decimal(0) : new Decimal(v)
+  const D_ADD = (a, b) => a.plus(b)
+  const D_TO_NUM = (a) => a.toNumber()
+  let totalGross = new Decimal(0)
+  let totalKredit = new Decimal(0)
+  let totalDebit = new Decimal(0)
+  let totalRefundCosts = new Decimal(0)
+  let totalUnitsSuccess = 0
+  let totalUnitsReturned = 0
+  let totalOrders = 0
+  let shippingDifferenceTotal = new Decimal(0)
+  const detectedColumns = []
+  const findCol = (headers, keywords) => headers.find(h => keywords.some(kw => String(h || '').toLowerCase().includes(kw)))
+  const headers = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  const colTipe = findCol(headers, ['tipe transaksi', 'jenis transaksi', 'transaction type'])
+  const colKredit = findCol(headers, ['kredit', 'credit'])
+  const colDebit = findCol(headers, ['debit'])
+  const colInvoice = findCol(headers, ['nomor invoice', 'no invoice', 'invoice', 'no. pesanan', 'no pesanan', 'order id', 'nomor order', 'no order'])
+  const colKeterangan = findCol(headers, ['keterangan', 'deskripsi', 'description', 'remark', 'keterangan transaksi'])
+  const colSaldo = findCol(headers, ['saldo akhir', 'saldo', 'balance'])
+  const colQty = findCol(headers, ['jumlah', 'qty', 'quantity', 'terjual'])
+  const invoiceGroups = new Map()
+  for (const row of rows) {
+    const invoice = colInvoice ? String(row[colInvoice] || '').trim() : ''
+    if (!invoice) continue
+    if (!invoiceGroups.has(invoice)) invoiceGroups.set(invoice, [])
+    invoiceGroups.get(invoice).push(row)
+  }
+  const resolveProductInfo = (invoice, items) => {
+    let pn = ''
+    let sku = ''
+    let hargaProduk = 0
+    if (items && items.length > 0) {
+      const item = items[0]
+      pn = item.name || ''
+      sku = item.sku || ''
+      hargaProduk = item.orderAmount || item.price || 0
+    }
+    return { pn, sku, hargaProduk }
+  }
+
+  // Proses setiap grup invoice
+  for (const [invoice, groupRows] of invoiceGroups) {
+    let invoiceGross = new Decimal(0)
+    let invoiceKredit = new Decimal(0)
+    let invoiceDebit = new Decimal(0)
+    let invoiceQty = 0
+    let hasPenjualan = false
+    let hasPengembalianDana = false
+    let productName = ''
+    let productSku = ''
+    let productPrice = 0
+    const normOid = normalizeOrderId(invoice)
+    const orderItems = (orderProductMap instanceof Map)
+      ? (orderProductMap.get(normOid) || [])
+      : (orderProductMap[normOid] || orderProductMap[invoice] || [])
+    for (const row of groupRows) {
+      const tipe = String(row[colTipe] || '').trim()
+      const keterangan = String(row[colKeterangan] || '').trim()
+      const kreditVal = D(row[colKredit])
+      const debitVal = D(row[colDebit])
+      const qtyVal = colQty ? parseNumberUniversal(row[colQty]) : 0
+      totalKredit = D_ADD(totalKredit, kreditVal)
+      totalDebit = D_ADD(totalDebit, debitVal)
+      invoiceKredit = D_ADD(invoiceKredit, kreditVal)
+      invoiceDebit = D_ADD(invoiceDebit, debitVal)
+      invoiceQty += qtyVal || 0
+      if (!productName && keterangan) productName = keterangan
+      if (!productSku && row[colInvoice]) productSku = String(row[colInvoice]).trim()
+      if (/penjualan/i.test(tipe) && kreditVal.greaterThan(0)) {
+        hasPenjualan = true
+        invoiceGross = D_ADD(invoiceGross, kreditVal)
+      }
+      if (/pengembalian dana/i.test(tipe) || /refund/i.test(tipe)) {
+        hasPengembalianDana = true
+      }
+      if (debitVal.greaterThan(0)) {
+        const tipeLower = tipe.toLowerCase()
+        if (/pengembalian/i.test(tipeLower) && /harga pokok|modal/i.test(tipeLower)) continue
+        if (/penyesuaian ongkir|selisih berat|ongkir ditanggung|shipping difference|selisih ongkir/i.test(tipeLower)) {
+          const diffAbs = D_TO_NUM(debitVal.abs())
+          shippingDifferenceTotal = D_ADD(shippingDifferenceTotal, debitVal.abs())
+          const { pn, sku, hargaProduk } = resolveProductInfo(invoice, orderItems)
+          productName = productName || pn
+          productSku = productSku || sku
+          productPrice = productPrice || hargaProduk
+          const diffItem = {
+            orderId: invoice || '-',
+            product: productName || '-',
+            sku: productSku || '-',
+            resi: '-',
+            difference: diffAbs,
+            shippingDiffSource: tipe || 'Penyesuaian Ongkir',
+            type: 'shipping_difference'
+          }
+          shippingDifferenceItems.push(diffItem)
+          claims.push(diffItem)
+          // Wajib masukkan selisih ongkir ke deductionBreakdown agar tabel Pecahan Potongan menampilkannya
+          const shippingMapKey = 'selisih ongkir'
+          if (!deductionBreakdownMap[shippingMapKey]) {
+            deductionBreakdownMap[shippingMapKey] = { label: 'Selisih Ongkir', amount: 0 }
+          }
+          deductionBreakdownMap[shippingMapKey].amount += diffAbs
+          continue
+        }
+        if (/ongkir retur|biaya pengembalian barang/i.test(tipeLower)) {
+          const returAbs = D_TO_NUM(debitVal.abs())
+          totalRefundCosts = D_ADD(totalRefundCosts, debitVal.abs())
+          const { pn, sku, hargaProduk } = resolveProductInfo(invoice, orderItems)
+          // Hitung harga satuan produk asli dari orderProductMap (orderAmount / qty atau skuUnitOriginalPrice)
+          let unitPrice = 0
+          if (orderItems && orderItems.length > 0) {
+            const item = orderItems[0]
+            const itemQty = item.qty || 1
+            if (item.skuUnitOriginalPrice) {
+              unitPrice = item.skuUnitOriginalPrice
+            } else if (item.orderAmount) {
+              unitPrice = item.orderAmount / itemQty
+            } else if (item.price) {
+              unitPrice = item.price
+            }
+          }
+          returnedOrders.push({
+            orderId: invoice || '-',
+            productName: productName || pn || '-',
+            sku: productSku || sku || '-',
+            quantity: 1,
+            refundAmount: returAbs,
+            returnCost: returAbs,
+            status: 'returned',
+            productPrice: unitPrice || productPrice || hargaProduk,
+            originalProductPrice: unitPrice || productPrice || hargaProduk
+          })
+          // Wajib masukkan biaya ongkir retur ke deductionBreakdown agar tabel Pecahan Potongan
+          // menampilkan biaya hangus retur dan totalnya seimbang 100% dengan Total Potongan Marketplace
+          const returMapKey = 'biaya hangus akibat retur'
+          if (!deductionBreakdownMap[returMapKey]) {
+            deductionBreakdownMap[returMapKey] = { label: 'Biaya Hangus Akibat Retur', amount: 0 }
+          }
+          deductionBreakdownMap[returMapKey].amount += returAbs
+          continue
+        }
+        // Jangan masukkan "Pengembalian Dana" / refund ke deductionBreakdown
+        if (/pengembalian dana/i.test(tipeLower) || /refund/i.test(tipeLower)) continue
+        // Jangan masukkan kolom teks non-biaya dari file Order (seperti Alamat Pengiriman, No Resi, dll.)
+        // Periksa baik tipe transaksi maupun keterangan karena label diambil dari tipe || keterangan
+        const keteranganLower = keterangan.toLowerCase()
+        if (/alamat|pengiriman|shipping address|no resi|nomor resi|tracking number|alamat pengiriman/i.test(tipeLower) || 
+            /alamat|pengiriman|shipping address|no resi|nomor resi|tracking number|alamat pengiriman/i.test(keteranganLower)) continue
+        const label = tipe || keterangan || 'Potongan'
+        // Filter kolom teks non-biaya di level label (anti-lolos dari filter tipe/keterangan terpisah)
+        if (/alamat|pengiriman|shipping address|no resi|nomor resi|tracking number|alamat pengiriman/i.test(String(label).toLowerCase())) continue
+        const mapKey = String(label).toLowerCase()
+        if (!deductionBreakdownMap[mapKey]) {
+          deductionBreakdownMap[mapKey] = { label, amount: 0 }
+        }
+        deductionBreakdownMap[mapKey].amount += D_TO_NUM(debitVal)
+      }
+    }
+    if (hasPenjualan && !hasPengembalianDana) {
+      totalGross = D_ADD(totalGross, invoiceGross)
+      totalOrders += 1
+      // Multi-SKU expansion: distribusi proporsional ke setiap SKU dari orderProductMap
+      if (orderItems && orderItems.length > 0) {
+        const totalOrderAmount = orderItems.reduce((sum, item) => sum + (item.orderAmount || 0), 0)
+        let totalUnits = 0
+        for (const item of orderItems) {
+          const itemQty = item.qty || 1
+          const itemAmount = item.orderAmount || 0
+          const proportionDec = totalOrderAmount > 0
+            ? new Decimal(itemAmount).dividedBy(new Decimal(totalOrderAmount))
+            : new Decimal(1).dividedBy(new Decimal(orderItems.length))
+          const itemGross = D_TO_NUM(invoiceGross.mul(proportionDec))
+          const itemKredit = D_TO_NUM(invoiceKredit.mul(proportionDec))
+          const itemDebit = D_TO_NUM(invoiceDebit.mul(proportionDec))
+          const pn = item.name || productName || '-'
+          const sku = item.sku || productSku || '-'
+          const pk = (pn || 'produk-tanpa-nama').toLowerCase().trim().replace(/\s+/g, ' ')
+          if (!products[pk]) {
+            products[pk] = {
+              id: pk, name: pn || '-', sku: sku || '-', orders: 0,
+              unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0,
+              grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0,
+              marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0,
+              hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0,
+              category: 'normal', recommendedPrice: 0, originalColumns: {},
+              uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: 0
+            }
+          }
+          const p = products[pk]
+          p.orderId = invoice
+          p.orders += 1
+          p.uniqueOrders.add(invoice)
+          p.unitsSold += itemQty
+          p.unitsSoldSuccess += itemQty
+          p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), new Decimal(itemGross)))
+          p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), new Decimal(itemKredit)))
+          p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), new Decimal(itemKredit)))
+          p.marketplaceFees += itemDebit
+          totalUnits += itemQty
+        }
+        totalUnitsSuccess += totalUnits
+      } else {
+        // Fallback single-SKU (tidak ada orderProductMap)
+        totalUnitsSuccess += Math.max(invoiceQty || 1, 1)
+        const pk = (productName || 'produk-tanpa-nama').toLowerCase().trim().replace(/\s+/g, ' ')
+        if (!products[pk]) {
+          products[pk] = {
+            id: pk, name: productName || '-', sku: productSku || '-', orders: 0,
+            unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0,
+            grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0,
+            marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0,
+            hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0,
+            category: 'normal', recommendedPrice: 0, originalColumns: {},
+            uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: 0
+          }
+        }
+        const p = products[pk]
+        p.orderId = invoice
+        p.orders += 1
+        p.uniqueOrders.add(invoice)
+        p.unitsSold += Math.max(invoiceQty || 1, 1)
+        p.unitsSoldSuccess += Math.max(invoiceQty || 1, 1)
+        p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), invoiceGross))
+        p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), invoiceKredit))
+        p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), invoiceKredit))
+        p.marketplaceFees += D_TO_NUM(invoiceDebit)
+      }
+    }
+    if (hasPengembalianDana) {
+      totalUnitsReturned += Math.max(invoiceQty || 1, 1)
+    }
+  }
+  const netSettlement = totalKredit.minus(totalDebit)
+  const productList = Object.values(products).map(p => {
+    // Hitung harga jual dan potongan per pcs untuk tabel Input Modal & Packing
+    const units = p.unitsSold || 1
+    const grossAmount = units > 0 ? p.grossRevenue / units : 0
+    const deductionAmount = units > 0 ? p.marketplaceFees / units : 0
+    const settlementAmount = units > 0 ? p.settlementAmount / units : 0
+    return { ...p, grossAmount, deductionAmount, settlementAmount }
+  })
+  const totalGrossNum = D_TO_NUM(totalGross)
+  const netSettlementNum = D_TO_NUM(netSettlement)
+  const totalDebitNum = D_TO_NUM(totalDebit)
+  const totalRefundCostsNum = D_TO_NUM(totalRefundCosts)
+  const shippingDifferenceTotalNum = D_TO_NUM(shippingDifferenceTotal)
+  const totalGrossDeductionVal = Math.round(totalDebitNum)
+  const summary = {
+    totalGross: totalGrossNum,
+    rawFileSettlementTotal: netSettlementNum,
+    totalGrossDeduction: totalGrossDeductionVal,
+    settlementAmount: netSettlementNum,
+    totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0),
+    totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0),
+    totalAdCost: adCost || 0,
+    totalRefundCosts: totalRefundCostsNum,
+    shippingDifferenceTotal: shippingDifferenceTotalNum,
+    shippingDifferenceItems,
+    claimAmount: 0,
+    totalUnitsSuccess,
+    totalUnitsReturned,
+    totalOrders,
+    returnedOrders: returnedOrders || [],
+    deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0)
+  }
+  return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, true)
+}
+
 function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, adjustmentRows = [], orderProductMap = {}) {
+  // === Deteksi Format Mutasi Saldo Vertikal (Ledger Mode) ===
+  // Header: Tipe Transaksi, Keterangan, Nomor Invoice, Kredit (Rp), Debit (Rp), Saldo Akhir (Rp)
+  // Deteksi untuk semua marketplace agar file mutasi saldo dikirim ke processLedgerMode
+  const allRowHeaders = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  const headerSet = new Set(allRowHeaders.map(h => String(h || '').toLowerCase().trim()))
+  const hasTipeTransaksi = [...headerSet].some(h =>
+    h.includes('tipe transaksi') || h.includes('jenis transaksi') || h.includes('transaction type') || h.includes('tipe')
+  )
+  const hasKredit = [...headerSet].some(h => h.includes('kredit') || h.includes('credit'))
+  const hasDebit = [...headerSet].some(h => h.includes('debit'))
+  const hasSaldo = [...headerSet].some(h => h.includes('saldo akhir') || h.includes('saldo (rp)') || h.includes('balance') || h.includes('saldo'))
+
+  if (hasTipeTransaksi && hasKredit && hasDebit && hasSaldo) {
+    return processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
+  }
 
   const marketplace = detectMarketplace(headers || [])
   switch (marketplace) {
@@ -6903,7 +7280,7 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
     sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli', 'sku induk'],
     quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit', 'jumlah produk dibeli'],
     variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
-    orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal produk (idr)', 'harga awal (idr)'],
+    orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk', 'harga awal produk (idr)', 'harga awal (idr)'],
     shippingFeeAfterDiscount: ['shipping fee after discount', 'ongkir setelah diskon', 'biaya pengiriman setelah diskon', 'shipping fee net', 'ongkir bersih'],
     skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price'],
   }
@@ -6961,16 +7338,9 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
       if (!orderProductMap.has(normOid)) orderProductMap.set(normOid, [])
       const orderAmtRaw = resolveCol(row, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount);
       const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0;
-      // Catat kolom potongan dari baris order ini agar tidak hilang saat diekspansi
-      const itemDeductions = {}
-      for (const col of Object.keys(row)) {
-        if (shouldIncludeAsDeduction(col)) {
-          const val = parseNumberUniversal(row[col])
-          if (val !== 0) {
-            itemDeductions[col] = Math.abs(val)
-          }
-        }
-      }
+      // Tidak memindai kolom file Order ke deductionBreakdown (hanya file Settlement/Mutasi Saldo
+      // yang menentukan potongan via kolom Debit). Hindari kolom non-biaya seperti Alamat Pengiriman
+      // dan Nilai Kupon Toko masuk ke tabel Pecahan Potongan.
       orderProductMap.get(normOid).push({
         name: String(pn).trim(),
         sku: String(sku).trim(),
@@ -6980,7 +7350,6 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
         orderAmount,
         shippingFeeAfterDiscount,
         skuUnitOriginalPrice,
-        _deductions: itemDeductions,
       })
     }
   }
