@@ -58,6 +58,7 @@ const STRICT_DEDUCTION_BLACKLIST = [
   // Ongkir Mentah (jika sudah dihitung via Selisih Ongkos Kirim)
   'shipping fee paid by buyer', 'shipping fee subsidy',
   'shipping fee charged by logistics', 'ongkos kirim dibayar pembeli',
+  'ongkir dibayar pembeli', 'ongkir diteruskan ke kurir',
   'jumlah subsidi',
   // Shipping Fee & Platform Shipping Fee Discount (TikTok) — subsidi positif
   // dan ongkir sudah ditangani melalui net shipping calculation, bukan
@@ -803,15 +804,55 @@ function getTikTokColumnAliases() {
     orderId: ['order id', 'order id tiktok', 'no order', 'order details id'],
     productName: ['product name', 'product name tiktok', 'nama produk', 'item name'],
     sku: ['sku', 'seller sku'],
-    settlementAmount: ['settlement amount', 'total settlement', 'total pendapatan', 'net settlement amount'],
-    shippingFee: ['shipping fee', 'customer shipping fee', 'shipping fee tiktok'],
+    settlementAmount: [
+      'settlement amount', 'total settlement', 'total pendapatan',
+      'net settlement amount', 'dana cair', 'dana bersih', 'dana bersih cair',
+      'total dana cair', 'total dana cair bersih', 'dana dilepas',
+      'total dana dilepas', 'dana masuk', 'dana masuk saldo',
+      'dana masuk rekening', 'total pencairan', 'nilai pencairan',
+      'pembayaran bersih', 'total diterima', 'diterima penjual',
+      'penerimaan', 'total penerimaan', 'diterima', 'net sales',
+      'net revenue', 'net income', 'net profit', 'net settlement',
+      'total settlement', 'total settlement amount',
+      'release amount', 'payout amount', 'net payout', 'remittance',
+      'net remittance', 'seller payout', 'final settlement',
+      'transfer amount', 'net settlement amount', 'total payout amount',
+      'pendapatan marketplace', 'pendapatan toko', 'total income tiktok',
+      'jumlah cair', 'penghasilan toko', 'total dana diterima',
+      'jumlah dana', 'dana remit', 'dana remit seller', 'total remit',
+      'pencairan dana', 'uang masuk', 'transfer ke rekening',
+      'saldo akhir', 'pendapatan akhir', 'pendapatan bersih',
+      'pendapatan netto', 'estimated total income', 'est total income',
+      'total income', 'pendapatan toko tiktok'
+    ],
+    shippingFee: [
+      'shipping fee', 'customer shipping fee', 'shipping fee tiktok',
+      'actual shipping fee', 'seller shipping fee', 'shipping fee paid by seller',
+      'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+      'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+      'biaya pengiriman aktual', 'biaya pengiriman aktual',
+      'ongkos kirim dibebankan ke penjual', 'ongkir ditanggung penjual',
+      'ongkir diteruskan', 'ongkir diteruskan ke kurir', 'ongkos kirim',
+      'biaya pengiriman', 'shipping fee charged by logistics',
+      'ongkir yang diteruskan oleh tiktok ke jasa kirim'
+    ],
     platformCommission: ['platform commission', 'platform commission tiktok', 'fee tiktok', 'platform fee', 'tiktok shop commission fee', 'commission tiktok'],
     paymentFee: ['payment fee', 'payment fee tiktok', 'biaya pembayaran', 'biaya transaksi pembayaran'],
     affiliateCommission: ['affiliate commission', 'affiliate tiktok', 'affiliate partner commission', 'komisi afiliasi mitra'],
     refund: ['refund', 'refund tiktok'],
     productPrice: ['product price', 'price', 'harga jual tiktok', 'gross product sales', 'total product sales', 'unit retail price', 'retail price'],
     quantity: ['quantity', 'qty'],
-    buyerShipping: ['buyer shipping', 'customer shipping fee'],
+    buyerShipping: [
+      'buyer shipping', 'customer shipping fee', 'ongkir dibayar pembeli',
+      'ongkir pembeli', 'biaya ongkir pembeli', 'ongkir yang dibayar pembeli',
+      'biaya kirim dibayar pembeli', 'ongkos kirim pembeli',
+      'shipping fee paid by buyer', 'shipping paid by customer',
+      'pendapatan ongkir', 'biaya pengiriman pembeli',
+      'biaya pengiriman dibayar pembeli', 'ongkos kirim yang dibayar pembeli',
+      'ongkir pembeli (idr)', 'ongkir dibayar pembeli (idr)',
+      'customer paid shipping', 'buyer paid shipping fee',
+      'shipping fee subsidy', 'subsidi ongkir', 'biaya pengiriman pembeli'
+    ],
     resi: ['resi', 'tracking number', 'resi tiktok'],
     orderStatus: ['order status', 'order_status', 'type', 'order type'],
     shippingDeduction: ['shipping deduction', 'shipping fee deduction', 'return shipping fee', 'biaya pengiriman retur'],
@@ -825,18 +866,156 @@ function getTikTokColumnAliases() {
 
 function getTokopediaColumnAliases() {
   return {
-    orderId: ['no invoice', 'nomor invoice', 'order number'],
-    productName: ['nama produk', 'product name', 'produk tokopedia'],
-    sku: ['nomor sku', 'sku toko'],
-    settlementAmount: ['total pendapatan bersih', 'total pendapatan'],
-    shippingFee: ['ongkir pembeli', 'ongkos kirim'],
-    platformCommission: ['biaya komisi platform', 'biaya administrasi'],
-    affiliateCommission: [],
-    refund: ['dana dikembalikan'],
-    productPrice: ['harga jual (rp)'],
-    quantity: ['jumlah produk'],
-    buyerShipping: ['ongkir pembeli'],
-    resi: ['resi', 'tracking number']
+    orderId: [
+      'no invoice', 'nomor invoice', 'order number', 'invoice', 'no invoice',
+      'nomor pesanan', 'no pesanan', 'order id', 'id pesanan', 'id order',
+      'transaction id', 'no transaksi', 'nomor transaksi', 'invoice id',
+      'invoice number', 'no faktur', 'nomor faktur', 'faktur id',
+      'reference id', 'no referensi', 'order reference', 'referensi pesanan',
+      'nomor inv', 'no inv', 'order no', 'no order',
+      'kode pesanan', 'kode order', 'kode transaksi', 'kode invoice',
+      'id tagihan', 'nomor tagihan', 'order #', 'order#',
+      'order id tokopedia', 'no. invoice tokopedia', 'nomor invoice tokopedia',
+      'pesanan id', 'no pemesanan'
+    ],
+    productName: [
+      'nama produk', 'product name', 'produk tokopedia', 'nama barang',
+      'nama barang tokopedia', 'judul produk', 'judul barang',
+      'item name', 'item tokopedia', 'nama item', 'produk',
+      'deskripsi produk', 'nama variasi', 'varian', 'varian tokopedia',
+      'tipe produk tokopedia', 'nama produk tokopedia', 'barang',
+      'nama barang terjual', 'sku produk', 'barang yang dijual',
+      'nama item produk', 'goods name', 'merchandise name'
+    ],
+    sku: [
+      'nomor sku', 'sku toko', 'sku', 'seller sku', 'kode sku',
+      'kode barang', 'kode produk', 'kode item', 'kode artikel',
+      'item code', 'product code', 'article code', 'merchant sku',
+      'shop sku', 'barcode', 'ean', 'upc', 'kode gudang',
+      'kodebarang', 'product sku', 'item sku', 'kode varian',
+      'variant sku', 'sku id', 'nomor sku tokopedia', 'sku toko tokopedia',
+      'kode variasi', 'kode item tokopedia'
+    ],
+    productPrice: ['harga jual (rp)', 'harga awal produk (idr)', 'harga awal produk', 'harga awal (idr)'],
+    settlementAmount: ['total pendapatan bersih', 'total pendapatan', 'total dana diterima penjual', 'total dana diterima', 'dana diterima penjual'],
+    shippingFee: [
+      'ongkir diteruskan ke kurir', 'ongkos kirim',
+      'ongkir ke kurir', 'ongkos kirim kurir',
+      'biaya pengiriman kurir', 'actual shipping fee',
+      'seller shipping fee', 'shipping fee paid by seller',
+      'courier shipping fee', 'est shipping fee',
+      'ongkir yang diteruskan oleh shopee ke jasa kirim',
+      'ongkir diteruskan', 'ongkir aktual',
+      'ongkir aktual ekspedisi', 'ongkir ekspedisi', 'ongkir kurir',
+      'ongkir sesungguhnya', 'biaya kirim aktual',
+      'ongkos kirim dibebankan ke penjual', 'ongkir ditanggung penjual',
+      'biaya pengiriman atual', 'biaya pengiriman aktual',
+      'shipping fee', 'shipping fee tokopedia',
+      'shipping fee charged by logistics', 'ongkir diteruskan ke jasa kirim'
+    ],
+    buyerShipping: [
+      'ongkir dibayar pembeli', 'ongkir pembeli',
+      'biaya ongkir pembeli', 'ongkir yang dibayar pembeli',
+      'ongkir yang dibayar oleh pembeli', 'biaya kirim dibayar pembeli',
+      'ongkos kirim pembeli', 'customer shipping fee',
+      'buyer shipping fee', 'shipping fee paid by buyer',
+      'shipping paid by customer', 'pendapatan ongkir',
+      'biaya pengiriman pembeli', 'biaya pengiriman dibayar pembeli',
+      'ongkos kirim yang dibayar pembeli', 'ongkir pembeli (idr)',
+      'ongkir dibayar pembeli (idr)', 'biaya ongkir pembeli (idr)',
+      'customer paid shipping', 'buyer paid shipping fee',
+      'shipping fee subsidy', 'subsidi ongkir'
+    ],
+    resi: ['resi', 'tracking number', 'no resi', 'nomor resi', 'awb'],
+    // Kolom biaya/potongan Tokopedia (untuk deductionBreakdownMap)
+    diskonProduk: [
+      'diskon produk', 'diskon penjual', 'diskon produk penjual',
+      'diskon produk penjual (idr)', 'diskon produk (rp)',
+      'total diskon produk', 'diskon dari penjual',
+      'diskon dari shopee', 'paket diskon', 'bundle deal discount',
+      'diskon nominal', 'diskon seller', 'promo penjual',
+      'potongan diskon', 'potongan harga'
+    ],
+    biayaLayanan: [
+      'biaya layanan', 'biaya layanan tokopedia',
+      'biaya layanan tokopedia (idr)', 'biaya layanan tokopedia baru',
+      'service fee', 'service fee tokopedia', 'biaya layanan baru',
+      'biaya administrasi', 'administrasi fee'
+    ],
+    biayaBebasOngkir: [
+      'biaya bebas ongkir', 'biaya layanan bebas ongkir',
+      'biaya layanan bebas ongkir (idr)', 'biaya gratis ongkir',
+      'free shipping fee', 'shipping subsidy', 'subsidi ongkir',
+      'biaya layanan bebas ongkir baru'
+    ],
+    voucherPenjual: [
+      'voucher penjual', 'nilai voucher toko terpakai',
+      'voucher toko terpakai', 'voucher toko', 'kode voucher toko',
+      'nilai voucher', 'voucher nilai', 'promo voucher',
+      'diskon voucher', 'potongan voucher'
+    ],
+    biayaTransaksi: [
+      'biaya transaksi', 'biaya transaksi pembayaran',
+      'biaya transaksi pembayaran (idr)', 'biaya pembayaran',
+      'transaction fee', 'payment fee', 'mdr',
+      'biaya pemrosesan', 'order processing fee'
+    ],
+    biayaOngkirRetur: [
+      'biaya ongkir pengembalian', 'biaya ongkir pengembalian barang',
+      'biaya ongkir pengembalian barang (idr)', 'biaya retur',
+      'ongkir retur', 'biaya pengiriman retur', 'ongkos kirim retur',
+      'return shipping fee', 'shipping return fee',
+      'biaya pengiriman pengembalian', 'ongkir pengembalian'
+    ],
+    potonganKomisi: [
+      'potongan komisi', 'biaya komisi', 'komisi',
+      'potongan komisi tokopedia', 'biaya komisi tokopedia',
+      'komisi tokopedia', 'commission fee', 'commission fee tokopedia',
+      'platform commission', 'platform commission toktok'
+    ],
+    biayaPowerMerchant: [
+      'biaya layanan power merchant', 'biaya layanan power merchant / mall',
+      'power merchant fee', 'biaya power merchant',
+      'biaya layanan mall', 'mall service fee'
+    ],
+    biayaAsuransi: [
+      'biaya asuransi', 'biaya asuransi pengiriman',
+      'biaya asuransi pengiriman (idr)', 'asuransi',
+      'asuransi pengiriman', 'biaya asuransi transport',
+      'insurance', 'shipping insurance'
+    ],
+    biayaPromo: [
+      'biaya layanan promo', 'biaya layanan promo / cashback',
+      'biaya promo', 'promo fee', 'cashback fee',
+      'biaya cashback', 'biaya layanan cashback'
+    ],
+    biayaLainnya: [
+      'biaya lainnya', 'biaya lain-lain', 'biaya lain',
+      'miscellaneous fee', 'other fee', 'lainnya',
+      'biaya tambahan', 'biaya tambahan lain'
+    ],
+    potonganLainnya: [
+      'potongan lainnya', 'potongan lain', 'other deduction',
+      'deduction lainnya', 'biaya potongan lain'
+    ],
+    diskonLainnya: [
+      'diskon lainnya', 'diskon lain', 'other discount',
+      'additional discount', 'diskon tambahan'
+    ],
+    biayaCOD: [
+      'biaya cod', 'biaya pembayaran cod', 'cod fee',
+      'cash on delivery fee', 'biaya cod (idr)'
+    ],
+    // Kolom tambahan untuk masa depan
+    biayaLayananTokopedia: ['biaya layanan tokopedia', 'service fee tokopedia'],
+    biayaKomisiTokopedia: ['biaya komisi tokopedia', 'komisi tokopedia'],
+    biayaAdminTokopedia: ['biaya admin tokopedia', 'administrasi tokopedia'],
+    biayaPackingTokopedia: ['biaya packing tokopedia', 'packing fee tokopedia'],
+    biayaAsuransiTokopedia: ['biaya asuransi tokopedia', 'asuransi tokopedia'],
+    biayaPromoTokopedia: ['biaya promo tokopedia', 'promo tokopedia'],
+    potonganSeller: ['potongan seller', 'seller deduction', 'potongan penjual'],
+    potonganPlatform: ['potongan platform', 'platform deduction'],
+    biayaLainTokopedia: ['biaya lain tokopedia', 'other fee tokopedia']
   }
 }
 
@@ -845,15 +1024,49 @@ function getLazadaColumnAliases() {
     orderId: ['order number', 'order number lazada'],
     productName: ['item name', 'product name lazada'],
     sku: ['seller sku', 'seller sku lazada'],
-    settlementAmount: ['payout amount', 'payout amount lazada'],
-    shippingFee: ['shipping fee charged by lazada', 'shipping fee paid by customer'],
-    platformCommission: ['commission fee', 'commission fee lazada'],
+    settlementAmount: [
+      'payout amount', 'payout amount lazada', 'dana cair', 'dana bersih',
+      'dana bersih cair', 'total dana cair', 'total dana cair bersih',
+      'dana dilepas', 'total dana dilepas', 'dana masuk', 'dana masuk saldo',
+      'dana masuk rekening', 'total pencairan', 'nilai pencairan',
+      'pembayaran bersih', 'total diterima', 'diterima penjual',
+      'penerimaan', 'total penerimaan', 'diterima', 'net sales',
+      'net revenue', 'net income', 'net profit', 'net settlement',
+      'total settlement', 'total settlement amount', 'settlement amount',
+      'release amount', 'net payout', 'remittance', 'net remittance',
+      'seller payout', 'final settlement', 'transfer amount',
+      'net settlement amount', 'total payout amount', 'pendapatan marketplace',
+      'pendapatan toko', 'total income lazada'
+    ],
+    shippingFee: [
+      'shipping fee charged by lazada', 'shipping fee paid by customer',
+      'actual shipping fee', 'seller shipping fee', 'shipping fee paid by seller',
+      'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+      'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+      'biaya pengiriman aktual', 'ongkos kirim dibebankan ke penjual',
+      'ongkir ditanggung penjual', 'ongkir diteruskan', 'ongkos kirim',
+      'biaya pengiriman', 'shipping fee lazada', 'ongkir lazada'
+    ],
+    platformCommission: [
+      'commission fee', 'commission fee lazada', 'biaya komisi lazada',
+      'komisi lazada', 'potongan komisi lazada', 'platform commission lazada'
+    ],
     affiliateCommission: [],
-    refund: ['refund'],
-    productPrice: ['paid price'],
-    quantity: ['qty'],
-    buyerShipping: ['shipping fee paid by customer'],
-    resi: ['resi', 'tracking number', 'awb']
+    refund: ['refund', 'pengembalian dana', 'dana dikembalikan'],
+    productPrice: ['paid price', 'harga jual', 'gross sales', 'total harga jual',
+      'product price', 'price', 'harga barang', 'total harga barang'],
+    quantity: ['qty', 'jumlah', 'jumlah barang', 'kuantitas', 'quantity'],
+    buyerShipping: [
+      'shipping fee paid by customer', 'ongkir dibayar pembeli',
+      'ongkir pembeli', 'biaya ongkir pembeli', 'ongkir yang dibayar pembeli',
+      'biaya kirim dibayar pembeli', 'ongkos kirim pembeli',
+      'shipping fee paid by buyer', 'shipping paid by customer',
+      'pendapatan ongkir', 'biaya pengiriman pembeli',
+      'ongkos kirim yang dibayar pembeli', 'ongkir pembeli (idr)',
+      'ongkir dibayar pembeli (idr)', 'customer paid shipping',
+      'buyer paid shipping fee', 'shipping fee subsidy', 'subsidi ongkir'
+    ],
+    resi: ['resi', 'tracking number', 'awb', 'no resi', 'nomor resi']
   }
 }
 
@@ -861,15 +1074,55 @@ const BUKALAPAK_COLUMN_ALIASES = {
   orderId: ['kode transaksi', 'kode transaksi bukalapak', 'id tagihan', 'nomor tagihan'],
   productName: ['nama barang', 'nama barang bukalapak', 'judul barang'],
   sku: ['sku'],
-  settlementAmount: ['total dana diterima', 'dana remit', 'dana remit seller', 'total remit', 'pencairan dana'],
-  shippingFee: ['ongkos kirim pembeli', 'ongkos kirim kurir'],
-  platformCommission: ['biaya komisi bukalapak', 'biaya komisi', 'potongan super seller', 'biaya super seller'],
+  settlementAmount: [
+    'total dana diterima', 'dana remit', 'dana remit seller', 'total remit',
+    'pencairan dana', 'dana cair', 'dana bersih', 'dana bersih cair',
+    'total dana cair', 'total dana cair bersih', 'dana dilepas',
+    'total dana dilepas', 'dana masuk', 'dana masuk saldo',
+    'dana masuk rekening', 'total pencairan', 'nilai pencairan',
+    'pembayaran bersih', 'total diterima', 'diterima penjual',
+    'penerimaan', 'total penerimaan', 'diterima', 'net sales',
+    'net revenue', 'net income', 'net profit', 'net settlement',
+    'total settlement', 'total settlement amount', 'settlement amount',
+    'release amount', 'net payout', 'remittance', 'net remittance',
+    'seller payout', 'final settlement', 'transfer amount',
+    'net settlement amount', 'total payout amount', 'pendapatan marketplace',
+    'pendapatan toko', 'total income bukalapak'
+  ],
+  shippingFee: [
+    'ongkos kirim pembeli', 'ongkos kirim kurir',
+    'actual shipping fee', 'seller shipping fee', 'shipping fee paid by seller',
+    'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+    'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+    'biaya pengiriman aktual', 'ongkos kirim dibebankan ke penjual',
+    'ongkir ditanggung penjual', 'ongkir diteruskan', 'ongkos kirim',
+    'biaya pengiriman', 'shipping fee bukalapak', 'ongkir bukalapak'
+  ],
+  platformCommission: [
+    'biaya komisi bukalapak', 'biaya komisi', 'potongan super seller',
+    'biaya super seller', 'potongan komisi bukalapak',
+    'commission fee bukalapak', 'komisi bukalapak',
+    'platform commission bukalapak'
+  ],
   affiliateCommission: [],
-  refund: ['refund', 'pengembalian dana'],
-  productPrice: ['harga barang', 'total harga barang'],
-  quantity: ['jumlah', 'jumlah barang'],
-  buyerShipping: ['ongkos kirim pembeli'],
-  resi: ['resi', 'tracking number'],
+  refund: ['refund', 'pengembalian dana', 'dana dikembalikan'],
+  productPrice: [
+    'harga barang', 'total harga barang', 'harga jual', 'gross sales',
+    'total harga jual', 'product price', 'price', 'harga jual bukalapak',
+    'total penjualan bukalapak'
+  ],
+  quantity: ['jumlah', 'jumlah barang', 'kuantitas', 'quantity', 'terjual'],
+  buyerShipping: [
+    'ongkos kirim pembeli', 'ongkir dibayar pembeli', 'ongkir pembeli',
+    'biaya ongkir pembeli', 'ongkir yang dibayar pembeli',
+    'biaya kirim dibayar pembeli', 'ongkos kirim pembeli',
+    'shipping fee paid by buyer', 'shipping paid by customer',
+    'pendapatan ongkir', 'biaya pengiriman pembeli',
+    'ongkos kirim yang dibayar pembeli', 'ongkir pembeli (idr)',
+    'ongkir dibayar pembeli (idr)', 'customer paid shipping',
+    'buyer paid shipping fee', 'shipping fee subsidy', 'subsidi ongkir'
+  ],
+  resi: ['resi', 'tracking number', 'no resi', 'nomor resi'],
   // Potongan tambahan Bukalapak
   adminFee: ['biaya admin transaksi'],
   promoFee: ['biaya fitur promosi'],
@@ -881,15 +1134,58 @@ function getBlibliColumnAliases() {
     orderId: ['nomor pesanan', 'order id', 'id pesanan', 'no order'],
     productName: ['nama produk', 'product name', 'produk', 'item name'],
     sku: ['merchant sku', 'blibli sku', 'sku', 'seller sku'],
-    settlementAmount: ['dana diterima', 'net settlement', 'total diterima', 'settlement amount', 'payout amount'],
-    shippingFee: ['ongkir', 'shipping fee', 'biaya kirim', 'fulfillment fee'],
-    platformCommission: ['potongan komisi', 'commission fee', 'biaya komisi', 'komisi'],
+    settlementAmount: [
+      'dana diterima', 'net settlement', 'total diterima', 'settlement amount',
+      'payout amount', 'dana cair', 'dana bersih', 'dana bersih cair',
+      'total dana cair', 'total dana cair bersih', 'dana dilepas',
+      'total dana dilepas', 'dana masuk', 'dana masuk saldo',
+      'dana masuk rekening', 'total pencairan', 'nilai pencairan',
+      'pembayaran bersih', 'total diterima', 'diterima penjual',
+      'penerimaan', 'total penerimaan', 'diterima', 'net sales',
+      'net revenue', 'net income', 'net profit', 'net settlement',
+      'total settlement', 'total settlement amount', 'release amount',
+      'net payout', 'remittance', 'net remittance', 'seller payout',
+      'final settlement', 'transfer amount', 'net settlement amount',
+      'total payout amount', 'pendapatan marketplace', 'pendapatan toko',
+      'total dana diterima blibli', 'settlement amount blibli',
+      'pendapatan bersih', 'total dana diterima / settlement'
+    ],
+    shippingFee: [
+      'ongkir', 'shipping fee', 'biaya kirim', 'fulfillment fee',
+      'actual shipping fee', 'seller shipping fee', 'shipping fee paid by seller',
+      'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+      'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+      'biaya pengiriman aktual', 'ongkos kirim dibebankan ke penjual',
+      'ongkir ditanggung penjual', 'ongkir diteruskan', 'ongkos kirim',
+      'biaya pengiriman', 'shipping fee blibli', 'ongkir blibli'
+    ],
+    platformCommission: [
+      'potongan komisi', 'commission fee', 'biaya komisi', 'komisi',
+      'potongan komisi blibli', 'commission fee blibli', 'biaya komisi blibli',
+      'komisi blibli', 'platform commission blibli'
+    ],
     affiliateCommission: [],
-    refund: ['pengembalian', 'refund', 'retur', 'returned'],
-    productPrice: ['harga jual', 'gross sales', 'total harga jual', 'product price', 'price'],
-    quantity: ['jumlah', 'qty', 'quantity'],
-    buyerShipping: ['ongkir pembeli', 'buyer shipping'],
-    resi: ['resi', 'tracking number', 'awb'],
+    refund: ['pengembalian', 'refund', 'retur', 'returned', 'dana dikembalikan'],
+    productPrice: [
+      'harga jual', 'gross sales', 'total harga jual', 'product price', 'price',
+      'harga jual blibli', 'gross sales blibli', 'total harga jual blibli',
+      'harga satuan', 'harga satuan (rp)', 'unit price', 'item price',
+      'total harga produk', 'total harga produk (rp)', 'total product price',
+      'gross amount', 'harga barang', 'total harga barang'
+    ],
+    quantity: ['jumlah', 'qty', 'quantity', 'kuantitas', 'jumlah blibli',
+      'qty blibli', 'jumlah barang', 'qty order', 'terjual'],
+    buyerShipping: [
+      'ongkir pembeli', 'buyer shipping', 'ongkir dibayar pembeli',
+      'ongkir pembeli', 'biaya ongkir pembeli', 'ongkir yang dibayar pembeli',
+      'biaya kirim dibayar pembeli', 'ongkos kirim pembeli',
+      'shipping fee paid by buyer', 'shipping paid by customer',
+      'pendapatan ongkir', 'biaya pengiriman pembeli',
+      'ongkos kirim yang dibayar pembeli', 'ongkir pembeli (idr)',
+      'ongkir dibayar pembeli (idr)', 'customer paid shipping',
+      'buyer paid shipping fee', 'shipping fee subsidy', 'subsidi ongkir'
+    ],
+    resi: ['resi', 'tracking number', 'awb', 'no resi', 'nomor resi'],
     orderStatus: ['terkirim', 'delivered', 'settled', 'pengembalian', 'returned', 'dibatalkan', 'cancelled', 'status'],
     shippingDeduction: ['subsidi ongkir', 'shipping subsidy', 'potongan ongkir'],
     transactionFee: ['biaya transaksi', 'transaction fee'],
@@ -904,15 +1200,58 @@ function getZaloraColumnAliases() {
     orderId: ['order number', 'order no', 'order id', 'nomor pesanan'],
     productName: ['item name', 'product name', 'nama produk', 'produk'],
     sku: ['seller sku', 'zalora sku', 'sku', 'merchant sku'],
-    settlementAmount: ['payout amount', 'net payout', 'settlement amount', 'total diterima', 'dana diterima'],
-    shippingFee: ['shipping fee', 'ongkir', 'fulfillment fee', 'biaya kirim'],
-    platformCommission: ['commission', 'komisi', 'biaya komisi', 'potongan komisi'],
+    settlementAmount: [
+      'payout amount', 'net payout', 'settlement amount', 'total diterima',
+      'dana diterima', 'dana cair', 'dana bersih', 'dana bersih cair',
+      'total dana cair', 'total dana cair bersih', 'dana dilepas',
+      'total dana dilepas', 'dana masuk', 'dana masuk saldo',
+      'dana masuk rekening', 'total pencairan', 'nilai pencairan',
+      'pembayaran bersih', 'total diterima', 'diterima penjual',
+      'penerimaan', 'total penerimaan', 'diterima', 'net sales',
+      'net revenue', 'net income', 'net profit', 'net settlement',
+      'total settlement', 'total settlement amount', 'release amount',
+      'net payout', 'remittance', 'net remittance', 'seller payout',
+      'final settlement', 'transfer amount', 'net settlement amount',
+      'total payout amount', 'pendapatan marketplace', 'pendapatan toko',
+      'total income zalora', 'payout amount zalora', 'net payout zalora',
+      'settlement amount zalora'
+    ],
+    shippingFee: [
+      'shipping fee', 'ongkir', 'fulfillment fee', 'biaya kirim',
+      'actual shipping fee', 'seller shipping fee', 'shipping fee paid by seller',
+      'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+      'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+      'biaya pengiriman aktual', 'ongkos kirim dibebankan ke penjual',
+      'ongkir ditanggung penjual', 'ongkir diteruskan', 'ongkos kirim',
+      'biaya pengiriman', 'shipping fee zalora', 'ongkir zalora'
+    ],
+    platformCommission: [
+      'commission', 'komisi', 'biaya komisi', 'potongan komisi',
+      'commission zalora', 'komisi zalora', 'zalora commission fee',
+      'zalora komisi', 'potongan komisi zalora', 'platform commission zalora'
+    ],
     affiliateCommission: [],
-    refund: ['returned', 'refund', 'pengembalian', 'retur'],
-    productPrice: ['unit price', 'paid price', 'item price', 'harga jual', 'price'],
-    quantity: ['quantity', 'qty', 'jumlah'],
-    buyerShipping: ['shipping fee paid by customer', 'ongkir pembeli', 'buyer shipping'],
-    resi: ['resi', 'tracking number', 'awb'],
+    refund: ['returned', 'refund', 'pengembalian', 'retur', 'dana dikembalikan'],
+    productPrice: [
+      'unit price', 'paid price', 'item price', 'harga jual', 'price',
+      'unit price zalora', 'paid price zalora', 'item price zalora',
+      'gross sales', 'total harga jual', 'product price', 'harga barang',
+      'total harga barang', 'harga jual zalora'
+    ],
+    quantity: ['quantity', 'qty', 'jumlah', 'kuantitas', 'quantity zalora',
+      'qty zalora', 'jumlah barang', 'qty order', 'terjual'],
+    buyerShipping: [
+      'shipping fee paid by customer', 'ongkir pembeli', 'buyer shipping',
+      'ongkir dibayar pembeli', 'ongkir pembeli', 'biaya ongkir pembeli',
+      'ongkir yang dibayar pembeli', 'biaya kirim dibayar pembeli',
+      'ongkos kirim pembeli', 'shipping fee paid by buyer',
+      'shipping paid by customer', 'pendapatan ongkir',
+      'biaya pengiriman pembeli', 'ongkos kirim yang dibayar pembeli',
+      'ongkir pembeli (idr)', 'ongkir dibayar pembeli (idr)',
+      'customer paid shipping', 'buyer paid shipping fee',
+      'shipping fee subsidy', 'subsidi ongkir'
+    ],
+    resi: ['resi', 'tracking number', 'awb', 'no resi', 'nomor resi'],
     orderStatus: ['delivered', 'completed', 'returned', 'canceled', 'cancelled', 'status'],
     shippingDeduction: ['shipping fee deduction', 'potongan ongkir'],
     transactionFee: ['payment fee', 'biaya transaksi', 'transaction fee'],
@@ -945,7 +1284,16 @@ function getShopeeColumnAliases() {
   }
 
   // --- Order ID / Nomor Pesanan ---
-  _add('orderId', ['No. Pesanan', 'Nomor Pesanan', 'Order ID', 'Order SN', 'Order Number'])
+  _add('orderId', [
+    'No. Pesanan', 'Nomor Pesanan', 'Order ID', 'Order SN', 'Order Number',
+    'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'order id',
+    'id pesanan', 'id order', 'transaction id', 'no transaksi', 'nomor transaksi',
+    'invoice id', 'invoice number', 'no invoice', 'nomor invoice', 'reference id',
+    'no referensi', 'order reference', 'referensi pesanan', 'order no', 'no order',
+    'kode pesanan', 'kode order', 'kode transaksi', 'kode invoice',
+    'order #', 'order#', 'order id shopee', 'no. pesanan shopee',
+    'nomor pesanan shopee', 'pesanan id', 'no pemesanan'
+  ])
 
   // --- Tanggal / Waktu (kunci baru, tidak ada di ALIASES global) ---
   sh['tanggalWaktu'] = [
@@ -957,7 +1305,12 @@ function getShopeeColumnAliases() {
   // --- Harga Bruto / Omzet Kotor ---
   _add('productPrice', [
     'Harga Asli Produk', 'Harga Awal', 'Total Harga Produk', 'Original Product Price',
-    'Original Price', 'Product Subtotal', 'Merchandise Subtotal'
+    'Original Price', 'Product Subtotal', 'Merchandise Subtotal',
+    'harga jual', 'harga jual produk', 'harga produk', 'total harga produk',
+    'subtotal produk', 'gross sales', 'gross revenue', 'total revenue',
+    'item price', 'unit price', 'selling price', 'original price',
+    'order amount', 'merchandise subtotal', 'product subtotal', 'sales amount',
+    'harga jual shopee', 'harga produk shopee', 'total penjualan shopee'
   ])
 
   // --- Diskon Produk ---
@@ -965,32 +1318,64 @@ function getShopeeColumnAliases() {
     'Total Diskon Produk', 'Diskon Produk dari Shopee', 'Total Diskon', 'Diskon Dari Penjual',
     'Diskon Dari Shopee', 'Paket Diskon', 'Paket Diskon (Diskon dari Penjual)',
     'Paket Diskon (Diskon dari Shopee)', 'Product Discount', 'Seller Discount',
-    'Shopee Discount', 'Bundle Deal Discount'
+    'Shopee Discount', 'Bundle Deal Discount',
+    'diskon produk', 'diskon penjual', 'diskon produk shopee',
+    'diskon produk (rp)', 'total diskon produk', 'diskon dari penjual',
+    'diskon dari shopee', 'potongan diskon', 'potongan harga'
   ])
 
   // --- Pengembalian Dana (Refund) ---
   _add('refund', [
     'Jumlah Pengembalian Dana ke Pembeli', 'Pengembalian Dana', 'Total Pengembalian Dana',
-    'Refund Amount', 'Buyer Refund Amount', 'Return Refund Amount'
+    'Refund Amount', 'Buyer Refund Amount', 'Return Refund Amount',
+    'dana dikembalikan', 'biaya pengembalian', 'biaya ongkir pengembalian barang',
+    'biaya ongkir pengembalian', 'ongkir retur', 'biaya retur',
+    'return shipping fee', 'shipping return fee', 'ongkos kirim retur',
+    'biaya pengiriman retur', 'biaya pengiriman pengembalian', 'ongkir pengembalian'
   ])
 
   // --- Voucher & Koin Penjual ---
   _add('voucher', [
     'Voucher Ditanggung Penjual', 'Cashback Koin Ditanggung Penjual', 'Cashback Koin',
     'Promo Gratis Ongkir dari Penjual', 'Seller Voucher', 'Voucher Sponsored by Seller',
-    'Coin Cashback Sponsored by Seller', 'Seller Coin Cashback'
+    'Coin Cashback Sponsored by Seller', 'Seller Coin Cashback',
+    'voucher penjual', 'nilai voucher toko terpakai', 'voucher toko terpakai',
+    'voucher toko', 'kode voucher toko', 'nilai voucher', 'voucher nilai',
+    'promo voucher', 'diskon voucher', 'potongan voucher'
   ])
 
-  // --- Ongkos Kirim & Selisih Ongkir ---
+  // --- Ongkir Diteruskan ke Kurir (Shipping Fee / Actual Shipping) ---
   _add('shippingFee', [
+    'Ongkir yang Diteruskan oleh Shopee ke Jasa Kirim', 'Actual Shipping Fee',
+    'Shipping Fee Charged by Logistic', 'ongkir diteruskan ke kurir',
+    'ongkos kirim', 'ongkir ke kurir', 'ongkos kirim kurir',
+    'biaya pengiriman kurir', 'seller shipping fee', 'shipping fee paid by seller',
+    'courier shipping fee', 'est shipping fee', 'ongkir aktual',
+    'ongkir ekspedisi', 'ongkir kurir', 'biaya pengiriman kurir',
+    'ongkos kirim dibebankan ke penjual', 'ongkir ditanggung penjual',
+    'biaya pengiriman aktual', 'biaya pengiriman atual',
+    'shipping fee', 'shipping fee shopee', 'shipping fee charged by logistics',
+    'ongkir diteruskan ke jasa kirim', 'ongkir diteruskan',
+    'ongkir yang diteruskan oleh shopee ke jasa kirim'
+  ])
+  _add('buyerShipping', [
     'Ongkir Dibayar Pembeli', 'Ongkos Kirim Dibayar oleh Pembeli',
-    'Diskon Ongkir Ditanggung Jasa Kirim', 'Gratis Ongkir dari Shopee',
-    'Ongkir yang Diteruskan oleh Shopee ke Jasa Kirim', 'Buyer Paid Shipping Fee',
-    'Shipping Fee Paid by Buyer', 'Shipping Rebate From Shopee', 'Actual Shipping Fee',
-    'Reverse Shipping Fee', 'Shipping Fee Charged by Logistic'
+    'Buyer Paid Shipping Fee', 'Shipping Fee Paid by Buyer',
+    'ongkir dibayar pembeli', 'ongkir pembeli', 'biaya ongkir pembeli',
+    'ongkir yang dibayar pembeli', 'ongkir yang dibayar oleh pembeli',
+    'biaya kirim dibayar pembeli', 'ongkos kirim pembeli',
+    'shipping fee paid by buyer', 'shipping paid by customer',
+    'pendapatan ongkir', 'biaya pengiriman pembeli',
+    'biaya pengiriman dibayar pembeli', 'ongkos kirim yang dibayar pembeli',
+    'ongkir pembeli (idr)', 'ongkir dibayar pembeli (idr)',
+    'biaya ongkir pembeli (idr)', 'customer paid shipping',
+    'buyer paid shipping fee', 'shipping fee subsidy', 'subsidi ongkir',
+    'biaya pengiriman pembeli'
   ])
   _add('shippingDifference', [
-    'Estimasi Potongan Biaya Pengiriman', 'Perkiraan Ongkos Kirim'
+    'Estimasi Potongan Biaya Pengiriman', 'Perkiraan Ongkos Kirim',
+    'selisih ongkir', 'selisih ongkos kirim', 'ongkir selisih',
+    'shipping difference', 'shipping discrepancy', 'net shipping'
   ])
 
   // --- Ongkir Retur / Biaya Hangus Retur ---
@@ -1011,7 +1396,21 @@ function getShopeeColumnAliases() {
   // --- Dana Bersih Cair / Total Penghasilan ---
   _add('settlementAmount', [
     'Total Penghasilan', 'Total Pembayaran', 'Total Released Amount',
-    'Total Settlement Amount', 'Net Income', 'Escrow Amount'
+    'Total Settlement Amount', 'Net Income', 'Escrow Amount',
+    'dana cair', 'dana bersih', 'dana bersih cair', 'total dana cair',
+    'total dana cair bersih', 'dana dilepas', 'total dana dilepas',
+    'dana masuk', 'dana masuk saldo', 'dana masuk rekening',
+    'total pencairan', 'nilai pencairan', 'pembayaran bersih',
+    'total diterima', 'diterima penjual', 'penerimaan',
+    'total penerimaan', 'diterima', 'net sales', 'net revenue',
+    'net income', 'net profit', 'net settlement',
+    'total settlement', 'total settlement amount', 'settlement amount',
+    'release amount', 'payout amount', 'net payout', 'remittance',
+    'net remittance', 'seller payout', 'final settlement',
+    'transfer amount', 'net settlement amount', 'total payout amount',
+    'pendapatan marketplace', 'pendapatan toko', 'total income shopee',
+    'total penghasilan shopee', 'settlement amount shopee',
+    'pendapatan bersih', 'pendapatan netto'
   ])
 
   return sh
@@ -2664,6 +3063,32 @@ initShopeeDeductionColumns()
       }
     })
 
+    // === Pemindaian langsung kolom potongan pada setiap baris transaksi (semua marketplace) ===
+    // Setiap kolom dengan nilai negatif (< 0) yang belum tercakup di atas dimasukkan langsung
+    // ke deductionBreakdownMap menggunakan nama header asli dari file Excel, sehingga
+    // "Lainnya / Tidak Teridentifikasi" hanya berisi selisih sisa jika ada.
+    const alreadyInMap = new Set(Object.keys(deductionBreakdownMap).map(k => String(k).toLowerCase()))
+    const excludedFromDirectScanCalc = new Set([
+      mapping.orderId, mapping.productName, mapping.sku, mapping.quantity,
+      mapping.productPrice, mapping.settlementAmount, mapping.status, mapping.resi,
+      mapping.refund, mapping.shippingFee, mapping.buyerShipping
+    ].filter(Boolean))
+    const rowHeadersCalc = Object.keys(row)
+    for (const h of rowHeadersCalc) {
+      if (excludedFromDirectScanCalc.has(h)) continue
+      const hLower = String(h || '').toLowerCase()
+      if (alreadyInMap.has(hLower)) continue
+      // Skip kolom identitas/tanggal/status/non-finansial
+      if (isNonFinancialColumn(hLower)) continue
+      if (/^(no ?\.? ?pesanan|order ?id|invoice|sku|quantity|qty|status|date|tanggal|resi|tracking|awb|username|nama penerima|telepon|alamat|kota|provinsi|metode pembayaran|referensi|catatan|note|kurir|jasa kirim|no ?resi|nomor resi)$/i.test(hLower)) continue
+      const val = toNumber(row[h] || 0)
+      if (val >= 0) continue // hanya nilai negatif
+      if (!deductionBreakdownMap[hLower]) {
+        deductionBreakdownMap[hLower] = { label: h, amount: 0 }
+      }
+      deductionBreakdownMap[hLower].amount += Math.abs(val)
+    }
+
     // Selisih Ongkir: hanya masukkan ke deductionBreakdown jika selisihOngkir > 0 (beban penjual nyata)
     // Jika ongkir pembeli dan ongkir ekspedisi impas (selisihOngkir === 0), jangan masukkan ke Total Potongan Marketplace
     // Hindari double-count multi-item: jika orderId sudah diproses dengan selisih ongkir identik, skip
@@ -3003,6 +3428,26 @@ initShopeeDeductionColumns()
     // Recalculate totalGrossDeduction
     summary.totalGrossDeduction = summary.totalGross - summary.settlementAmount
   }
+
+  // === Rekonsiliasi akhir untuk semua marketplace (termasuk Tokopedia) ===
+  // Pastikan setiap kolom potongan yang belum tercatat diuraikan menggunakan nama
+  // header asli Excel, dan selisih sisa dialokasikan ke 'Lainnya / Tidak Teridentifikasi'.
+  const headersCalc = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  const totalGrossCalc = Number(summary.totalGross || 0)
+  const settlementCalc = Number(summary.settlementAmount || 0)
+  const totalGrossDeductionCalc = Math.max(0, Math.round(totalGrossCalc - settlementCalc))
+  reconcileDeductionBreakdown(
+    deductionBreakdownMap,
+    totalGrossDeductionCalc,
+    rows,
+    headersCalc,
+    totalGrossCalc,
+    settlementCalc,
+    []
+  )
+  // Sinkronkan ulang deductionBreakdown setelah reconcile
+  summary.deductionBreakdown = Object.values(deductionBreakdownMap).filter(d => d.amount > 0)
+  summary.totalGrossDeduction = Math.round(Object.values(deductionBreakdownMap).reduce((acc, d) => acc + Math.abs(d.amount || 0), 0))
 
   return { summary, products: productList, lossProducts, fakeStarProducts, claims, returnedOrders, hasOrderIdColumn, detectedColumns }
 }
@@ -5295,7 +5740,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   const summary = { totalGross, rawFileSettlementTotal: totalSettlement, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: netSettlementAfterAdjustment, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: totalShippingDifference, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
-function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
+function nativeParseTokopedia(rows, mapping, headers = [], hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap = {}) {
   // Guard: baris kosong / undefined tidak boleh merusak jalur Tokopedia (uji coba file).
   if (!Array.isArray(rows) || rows.length === 0) {
     return nativeOutput(
@@ -5303,31 +5748,48 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
       [], [], [], [], [], true
     )
   }
+  const D = (v) => (v === null || v === undefined || v === '') ? new Decimal(0) : new Decimal(v)
+  const D_ADD = (a, b) => a.plus(b)
+  const D_SUB = (a, b) => a.minus(b)
+  const D_MUL = (a, b) => a.times(b)
+  const D_DIV = (a, b) => b.equals(0) ? new Decimal(0) : a.dividedBy(b)
+  const D_ABS = (a) => a.abs()
+  const D_TO_NUM = (a) => a.toNumber()
   const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
-  let totalGross = 0, totalSettlement = 0, totalRefundCosts = 0, totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = 0
+  let totalGross = new Decimal(0), totalSettlement = new Decimal(0), totalRefundCosts = new Decimal(0), totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = new Decimal(0)
   const usedColsSet = new Set()
-  const tokopediaDeductionKeys = ['biayaLayanan','biayaBebasOngkir','potonganKomisi','biayaTransaksi','voucher','platformFee','freeShippingXtra','promoFee','insuranceFee','shippingDifference','refund']
-  const tokopediaDeductionInit = [
-    { key: 'biayaLayanan', label: 'Biaya Layanan' },
-    { key: 'biayaBebasOngkir', label: 'Biaya Bebas Ongkir' },
-    { key: 'potonganKomisi', label: 'Potongan Komisi' },
-    { key: 'biayaTransaksi', label: 'Biaya Transaksi' },
-    { key: 'voucher', label: 'Nilai Voucher Toko Terpakai' },
-    { key: 'platformFee', label: 'Biaya Layanan Power Merchant / Mall' },
-    { key: 'freeShippingXtra', label: 'Biaya Layanan Bebas Ongkir' },
-    { key: 'promoFee', label: 'Biaya Layanan Promo / Cashback' },
-    { key: 'insuranceFee', label: 'Biaya Asuransi Pengiriman' },
-    { key: 'shippingDifference', label: 'Selisih Ongkos Kirim' },
-    { key: 'refund', label: 'Biaya Pengembalian Barang / Retur' }
-  ]
-  tokopediaDeductionInit.forEach(({ key, label }) => { if (!deductionBreakdownMap[key]) deductionBreakdownMap[key] = { label, amount: 0 } })
-  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
-  const orderProductCounts = {}
-  let originalIndexCounter = 0
-  for (const row of rows) {
-    const oid = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
-    if (oid && hasOrderIdColumn) { if (!orderProductCounts[oid]) orderProductCounts[oid] = new Set(); const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''; if (pn) orderProductCounts[oid].add(pn.toLowerCase()) }
+  const orderProductMapObj = (orderProductMap && typeof orderProductMap === 'object' && !Array.isArray(orderProductMap) && !(orderProductMap instanceof Map)) ? orderProductMap : {}
+  const orderProductMapInst = (orderProductMap instanceof Map) ? orderProductMap : null
+  const getOrderItems = (oid) => {
+    if (!oid) return []
+    const norm = normalizeOrderId(oid)
+    if (orderProductMapInst) return orderProductMapInst.get(norm) || []
+    if (orderProductMapObj[norm]) return orderProductMapObj[norm]
+    if (orderProductMapObj[oid]) return orderProductMapObj[oid]
+    return []
   }
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  let originalIndexCounter = 0
+  // === Bangun kolom lookup dinamis dari kamus alias Tokopedia ===
+  // Semua deteksi kolom baca nama header secara dinamis dari kamus penamaan kolom dan aliasnya.
+  const tokopediaAlias = getTokopediaColumnAliases()
+  const colLookup = {}
+  const firstRowKeys = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  for (const [field, aliases] of Object.entries(tokopediaAlias)) {
+    for (const alias of aliases) {
+      const matchedKey = firstRowKeys.find(k => String(k || '').toLowerCase() === String(alias).toLowerCase())
+      if (matchedKey) {
+        colLookup[field] = matchedKey
+        break
+      }
+      // Fallback: partial match (case-insensitive includes)
+      const partialKey = firstRowKeys.find(k => String(k || '').toLowerCase().includes(String(alias).toLowerCase()))
+      if (partialKey && !colLookup[field]) {
+        colLookup[field] = partialKey
+      }
+    }
+  }
+
   for (let ri = 0; ri < rows.length; ri++) {
     const row = rows[ri]
     const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
@@ -5335,113 +5797,287 @@ function nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCos
     let os = 'valid'
     if (mapping.status && row[mapping.status] !== undefined) os = classifyOrderStatusNative(String(row[mapping.status]))
     if (os === 'cancelled') continue
+
+    // === Pemindaian langsung kolom potongan pada setiap baris transaksi Tokopedia ===
+    // Setiap kolom dengan nilai negatif dimasukkan langsung ke deductionBreakdownMap
+    // menggunakan nama header asli dari file Excel, sehingga "Lainnya / Tidak
+    // Teridentifikasi" hanya berisi selisih sisa jika ada (atau hilang sepenuhnya).
+    const excludedFromDirectScan = new Set([
+      colLookup.orderId, colLookup.productName, colLookup.sku, colLookup.quantity,
+      colLookup.productPrice, colLookup.settlementAmount, colLookup.buyerShipping,
+      colLookup.shippingFee, colLookup.status, colLookup.resi,
+      colLookup.refund, colLookup.biayaOngkirRetur
+    ].filter(Boolean))
+    // Pemindaian langsung kolom potongan pada setiap baris transaksi Tokopedia.
+    // Iterasi Object.keys(row) (nama header asli dari file Excel, kunci objek baris)
+    // bukan parameter `headers` yang bisa berisi baris kop judul, sehingga setiap
+    // kolom biaya/diskon/voucher/ongkir retur terurai dengan nama aslinya.
+    const rowHeaders = Object.keys(row)
+    for (const header of rowHeaders) {
+      if (excludedFromDirectScan.has(header)) {
+        // Tandai sudah diproses agar scanRowForDynamicCosts tidak ambil kembali
+        // kolom ongkir kotor / total dana / refund / biaya ongkir retur yang
+        // sudah ditangani secara terpisah (tidak muncul sebagai baris potongan).
+        usedColsSet.add(header)
+        continue
+      }
+      // Skip kolom non-biaya seperti tanggal/waktu (contoh: "Tanggal Transaksi")
+      // yang tidak seharusnya muncul sebagai rincian potongan di UI.
+      const hLower = String(header || '').toLowerCase()
+      if (/tanggal|date|waktu|time/.test(hLower)) continue
+      if (!shouldIncludeAsDeduction(header)) continue // blokir kolom non-biaya (tanggal, id, status, ongkir kotor, dll)
+      const val = parseNumberUniversal(row[header])
+      if (!val || val == 0) continue // lewati nol / non-nomor; ambil semua nilai potongan (positif atau negatif)
+      const labelKey = String(header || '').toLowerCase()
+      if (!deductionBreakdownMap[labelKey]) {
+        deductionBreakdownMap[labelKey] = { label: header, amount: 0 }
+      }
+      deductionBreakdownMap[labelKey].amount += Math.abs(val)
+      usedColsSet.add(header) // tandai sudah diproses agar scanRowForDynamicCosts tidak hitung ganda
+    }
+
     const orderId = mapping.orderId && row[mapping.orderId] !== undefined ? String(row[mapping.orderId]).trim() : ''
-    const pn = mapping.productName && row[mapping.productName] !== undefined ? String(row[mapping.productName]).trim() : ''
-    const sku = mapping.sku && row[mapping.sku] !== undefined ? String(row[mapping.sku]).trim() : ''
-    const sq = parseNumberUniversal(mapping.quantity && row[mapping.quantity] !== undefined ? row[mapping.quantity] : 1) || 1
-    let refund = 0
-    if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
-    let biayaRetur = 0
-    if (row['Biaya Pengembalian Barang / Retur (Rp)'] !== undefined) biayaRetur = parseNumberUniversal(row['Biaya Pengembalian Barang / Retur (Rp)'])
-    if (os === 'returned' || refund > 0 || biayaRetur > 0) {
-      totalUnitsReturned += sq; totalRefundCosts += refund + Math.abs(biayaRetur)
-      if (orderId) returnedOrders.push({ orderId, productName: pn, sku, quantity: sq, refundAmount: refund + Math.abs(biayaRetur), status: 'returned' })
+    const normOid = normalizeOrderId(orderId)
+
+    // === Kolom dari file Income/Settlement Tokopedia (bukan dari file Order) ===
+    // 'Harga Awal Produk (IDR)' = gross amount per baris (sudah total, bukan satuan)
+    // FALLBACK 1: coba colLookup.productPrice (alias standar Tokopedia)
+    let grCol = colLookup.productPrice
+    let grD = grCol !== undefined ? parseNumberUniversal(row[grCol]) : 0
+
+    // FALLBACK 2: jika masih 0, scan semua kolom dengan kata kunci omzet/pengajuan
+    if (!grD || grD <= 0) {
+      for (const h of Object.keys(row)) {
+        if (excludedFromDirectScan.has(h)) continue
+        if (h === grCol) continue
+        const hl = String(h || '').toLowerCase()
+        if (
+          /harga|price|jual|total|omzet|omset|gross|penjualan|sales|revenue|nilai|grand|subtotal|bayar|pembayaran|transaksi|amount|tagihan|nilai jual|harga jual|pendapatan/.test(hl)
+        ) {
+          const val = parseNumberUniversal(row[h]) || 0
+          if (val > 0) {
+            grD = val
+            break
+          }
+        }
+      }
+    }
+
+    // FALLBACK 3: jika masih 0, ambil kolom numerik pertama yang bukan metadata
+    // dan bukan kolom potongan yang sudah di-excluded. Ini menangkap nama header
+    // yang sangat tidak standar dari file Excel pelanggan.
+    if (!grD || grD <= 0) {
+      for (const h of Object.keys(row)) {
+        if (excludedFromDirectScan.has(h)) continue
+        if (h === grCol) continue
+        const hl = String(h || '').toLowerCase()
+        // Lewati kolom metadata identitas transaksi (bukan biaya/omzet)
+        if (/^(order ?id|orderid|no ?pesanan|nomor pesanan|sku|product ?name|nama produk|quantity|qty|status|date|tanggal|time|waktu|tracking|resi|awb|invoice|no ?invoice|nomor invoice|transaction ?id|id transaksi|order ?number|no ?order)$/i.test(hl)) continue
+        // Lewati kolom tanggal/waktu
+        if (/tanggal|date|waktu|time/.test(hl)) continue
+        const val = parseNumberUniversal(row[h]) || 0
+        if (val > 0) {
+          grD = val
+          break
+        }
+      }
+    }
+    if (!grD || grD <= 0) grD = 0
+
+    // 'Total Dana Diterima Penjual (IDR)' = settlement amount per baris
+    // FALLBACK: gunakan parseNumberUniversal dan scan kolom alternatif jika colLookup.settlementAmount
+    // belum cocok atau nilainya 0, agar settlement tidak jadi Rp 0 saat nama header file pelanggan
+    // berbeda dari alias standar.
+    let ssCol = colLookup.settlementAmount
+    let ssD = ssCol !== undefined ? parseNumberUniversal(row[ssCol]) : 0
+
+    // FALLBACK: jika settlementAmount belum cocok atau nilainya 0, coba scan kolom
+    // dengan kata kunci dana/settlement/cair/penerimaan yang belum digunakan
+    if (!ssD || ssD <= 0) {
+      for (const h of Object.keys(row)) {
+        if (excludedFromDirectScan.has(h)) continue
+        if (h === ssCol) continue
+        const hl = String(h || '').toLowerCase()
+        if (
+          /dana|cair|settlement|payout|terima|penerimaan|pendapatan|income|release|remit|saldo/.test(hl)
+        ) {
+          const val = parseNumberUniversal(row[h]) || 0
+          if (val > 0) {
+            ssD = val
+            break
+          }
+        }
+      }
+    }
+
+    // FALLBACK 3: jika masih 0, ambil kolom numerik terbesar yang bukan metadata
+    // (untuk menangkap settlement yang nilainya besar)
+    if (!ssD || ssD <= 0) {
+      let maxVal = 0
+      let maxCol = null
+      for (const h of Object.keys(row)) {
+        if (excludedFromDirectScan.has(h)) continue
+        if (h === ssCol || h === grCol) continue
+        const hl = String(h || '').toLowerCase()
+        if (/^(order ?id|orderid|no ?pesanan|nomor pesanan|sku|product ?name|nama produk|quantity|qty|status|date|tanggal|time|waktu|tracking|resi|awb|invoice|no ?invoice|nomor invoice|transaction ?id|id transaksi|order ?number|no ?order)$/i.test(hl)) continue
+        if (/tanggal|date|waktu|time/.test(hl)) continue
+        const val = parseNumberUniversal(row[h]) || 0
+        if (val > maxVal) {
+          maxVal = val
+          maxCol = h
+        }
+      }
+      if (maxVal > 0) {
+        ssD = maxVal
+      }
+    }
+    if (!ssD || ssD <= 0) ssD = 0
+
+    // === Ambil Nama Produk, SKU, Qty dari orderProductMap via Nomor Invoice ===
+    // File Income/Settlement Tokopedia TIDAK memiliki kolom Nama Produk.
+    // Semua diambil dari file Order (orderProductMap) berdasarkan kecocokan Nomor Invoice.
+    let pn = '', sku = '', sq = 1
+    const orderItems = getOrderItems(orderId)
+    if (orderItems.length > 0) {
+      const item = orderItems[0]
+      pn = item.name || ''
+      sku = item.sku || '-'
+      sq = item.qty || 1
+    }
+
+
+
+
+
+
+    
+    // === Selisih Ongkir: Ongkir Dibayar Pembeli (+) + Ongkir Diteruskan ke Kurir (-) ===
+    // Gunakan nilai mentah bertanda (signed): ongkir dibayar pembeli positif, ongkir ke kurir negatif.
+    // Jangan Math.abs() pada masing-masing kolom sebelum jumlah — hanya ambil abs dari hasil netto.
+    const colOngkirPembeli = colLookup.buyerShipping
+    const colOngkirKurir = colLookup.shippingFee
+    let rawOngkirDibayarPembeli = 0, rawOngkirDiteruskanKeKurir = 0
+    if (colOngkirPembeli !== undefined) rawOngkirDibayarPembeli = parseNumberUniversal(row[colOngkirPembeli])
+    if (colOngkirKurir !== undefined) rawOngkirDiteruskanKeKurir = parseNumberUniversal(row[colOngkirKurir])
+    const netShipping = rawOngkirDibayarPembeli + rawOngkirDiteruskanKeKurir
+    const colReturVal = colLookup.biayaOngkirRetur !== undefined ? parseNumberUniversal(row[colLookup.biayaOngkirRetur]) : 0
+
+    // === Baris Retur / Pengembalian Dana ===
+    if (os === 'returned' || colReturVal !== 0) {
+      // Total Dana Bersih Cair menyertakan baris retur (nilai bisa negatif)
+      totalSettlement = D_ADD(totalSettlement, ssD)
+      totalUnitsReturned += sq
+
+      // Tarik Nama Produk, SKU, dan Harga Awal Produk asli dari orderProductMap via Nomor Invoice
+      let returPn = pn, returSku = sku, returPrice = 0
+      if (orderItems.length > 0) {
+        const match = sku && sku !== '-' ? orderItems.find(i => i.sku && i.sku === sku) : orderItems[0]
+        if (match) {
+          returPn = match.name || pn
+          if (!returSku || returSku === '-') returSku = match.sku
+          // Harga Awal Produk asli = orderAmount / qty dari file Order
+          if (match.orderAmount && match.qty) returPrice = match.orderAmount / match.qty
+        }
+      }
+
+      const returBiayaOngkir = Math.abs(colReturVal)
+      totalRefundCosts = D_ADD(totalRefundCosts, new Decimal(returBiayaOngkir))
+      // Catat Biaya Hangus Akibat Retur ke deductionBreakdownMap agar Total Potongan Marketplace
+      // tetap 100% cocok dengan kartu Saldo Terverifikasi
+      if (returBiayaOngkir > 0) {
+        const key = 'biaya hangus akibat retur'
+        if (!deductionBreakdownMap[key]) {
+          deductionBreakdownMap[key] = { label: 'Biaya Hangus Akibat Retur', amount: 0 }
+        }
+        deductionBreakdownMap[key].amount += returBiayaOngkir
+      }
+
+      returnedOrders.push({
+        orderId,
+        productName: returPn,
+        sku: returSku,
+        quantity: sq,
+        refundAmount: returBiayaOngkir,
+        returnCost: returBiayaOngkir,
+        status: 'returned',
+        productPrice: returPrice,
+        originalProductPrice: returPrice
+      })
+
+
+
+
       continue
     }
-    let gr = 0
-    if (mapping.productPrice && row[mapping.productPrice] !== undefined) gr = parseNumberUniversal(row[mapping.productPrice])
-      if (gr <= 0) gr = 0
-    let ss = 0
-    if (mapping.settlementAmount && row[mapping.settlementAmount] !== undefined) ss = parseNumberUniversal(row[mapping.settlementAmount])
-    let biayaLayanan = 0
-    if (row['Biaya Layanan'] !== undefined) biayaLayanan = parseNumberUniversal(row['Biaya Layanan'])
-    let biayaBebasOngkir = 0
-    if (row['Biaya Bebas Ongkir'] !== undefined) biayaBebasOngkir = parseNumberUniversal(row['Biaya Bebas Ongkir'])
-    let potonganKomisi = 0
-    if (row['Potongan Komisi'] !== undefined) potonganKomisi = parseNumberUniversal(row['Potongan Komisi'])
-    let biayaTransaksi = 0
-    if (row['Biaya Transaksi'] !== undefined) biayaTransaksi = parseNumberUniversal(row['Biaya Transaksi'])
-    let nilaiVoucherToko = 0
-    if (row['Nilai Voucher Toko Terpakai (Rp)'] !== undefined) nilaiVoucherToko = parseNumberUniversal(row['Nilai Voucher Toko Terpakai (Rp)'])
-    let biayaPowerMerchant = 0
-    if (row['Biaya Layanan Power Merchant / Mall (Rp)'] !== undefined) biayaPowerMerchant = parseNumberUniversal(row['Biaya Layanan Power Merchant / Mall (Rp)'])
-    let biayaBebasOngkirLayanan = 0
-    if (row['Biaya Layanan Bebas Ongkir (Rp)'] !== undefined) biayaBebasOngkirLayanan = parseNumberUniversal(row['Biaya Layanan Bebas Ongkir (Rp)'])
-    let biayaPromoCashback = 0
-    if (row['Biaya Layanan Promo / Cashback (Rp)'] !== undefined) biayaPromoCashback = parseNumberUniversal(row['Biaya Layanan Promo / Cashback (Rp)'])
-    let biayaAsuransi = 0
-    if (row['Biaya Asuransi Pengiriman (Rp)'] !== undefined) biayaAsuransi = parseNumberUniversal(row['Biaya Asuransi Pengiriman (Rp)'])
-    let selisihOngkir = 0
-    if (row['Selisih Ongkos Kirim (Rp)'] !== undefined) selisihOngkir = parseNumberUniversal(row['Selisih Ongkos Kirim (Rp)'])
+    // === Baris Order Selesai (valid) ===
     totalUnitsSuccess += sq; totalOrders += 1
-    const pk = orderId ? `order::${normalizeOrderId(orderId)}::ROW::${ri}::${sku ? `SKU::${sku}` : 'NOSKU'}` : `row::${ri}`
+
+    // Total Omzet Kotor dari 'Harga Awal Produk (IDR)' (sudah total per baris)
+    totalGross = D_ADD(totalGross, grD)
+    // Total Dana Bersih Cair dari 'Total Dana Diterima Penjual (IDR)'
+    totalSettlement = D_ADD(totalSettlement, ssD)
+
+    const pk = orderId ? `order::${normOid}::ROW::${ri}::${sku ? `SKU::${sku}` : 'NOSKU'}` : `row::${ri}`
     if (!products[pk]) products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++ }
     const p = products[pk]
     p.orderId = orderId; p.orders += 1
     if (orderId) p.uniqueOrders.add(orderId)
-    // Shopee productPrice selalu harga SATUAN per item, bukan total baris
-    const rowGross = gr * sq
-    p.unitsSold += sq; p.grossRevenue += rowGross; p.unitsSoldSuccess += sq
-    p.settlementAmountSuccess += ss; p.settlementAmount += ss
-    p.marketplaceFees += biayaLayanan + potonganKomisi; p.shippingCost += biayaBebasOngkir; p.refunds += refund
-    totalGross += rowGross; totalSettlement += ss
-    // Track known columns as processed
-    if (row['Biaya Layanan']) usedColsSet.add('Biaya Layanan')
-    if (row['Biaya Bebas Ongkir']) usedColsSet.add('Biaya Bebas Ongkir')
-    if (row['Potongan Komisi']) usedColsSet.add('Potongan Komisi')
-    if (row['Biaya Transaksi']) usedColsSet.add('Biaya Transaksi')
-    if (row['Nilai Voucher Toko Terpakai (Rp)']) usedColsSet.add('Nilai Voucher Toko Terpakai (Rp)')
-    if (row['Biaya Layanan Power Merchant / Mall (Rp)']) usedColsSet.add('Biaya Layanan Power Merchant / Mall (Rp)')
-    if (row['Biaya Layanan Bebas Ongkir (Rp)']) usedColsSet.add('Biaya Layanan Bebas Ongkir (Rp)')
-    if (row['Biaya Layanan Promo / Cashback (Rp)']) usedColsSet.add('Biaya Layanan Promo / Cashback (Rp)')
-    if (row['Biaya Asuransi Pengiriman (Rp)']) usedColsSet.add('Biaya Asuransi Pengiriman (Rp)')
-    if (row['Selisih Ongkos Kirim (Rp)']) usedColsSet.add('Selisih Ongkos Kirim (Rp)')
-    if (mapping.refund && row[mapping.refund] !== undefined) usedColsSet.add(mapping.refund)
-    if (row['Biaya Pengembalian Barang / Retur (Rp)']) usedColsSet.add('Biaya Pengembalian Barang / Retur (Rp)')
 
-    deductionBreakdownMap['biayaLayanan'].amount += biayaLayanan
-    deductionBreakdownMap['biayaBebasOngkir'].amount += biayaBebasOngkir
-    deductionBreakdownMap['potonganKomisi'].amount += potonganKomisi
-    deductionBreakdownMap['biayaTransaksi'].amount += biayaTransaksi
-    deductionBreakdownMap['voucher'].amount += Math.abs(nilaiVoucherToko)
-    deductionBreakdownMap['platformFee'].amount += Math.abs(biayaPowerMerchant)
-    deductionBreakdownMap['freeShippingXtra'].amount += Math.abs(biayaBebasOngkirLayanan)
-    deductionBreakdownMap['promoFee'].amount += Math.abs(biayaPromoCashback)
-    deductionBreakdownMap['insuranceFee'].amount += Math.abs(biayaAsuransi)
-    deductionBreakdownMap['refund'].amount += Math.abs(biayaRetur)
+    p.unitsSold += sq; p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), grD)); p.unitsSoldSuccess += sq
+    p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), ssD)); p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), ssD))
 
-    // Pemindaian dinamis semua kolom biaya di baris ini (universal)
-    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
 
-    if (selisihOngkir !== 0) {
-      shippingDifferenceTotal += Math.abs(selisihOngkir)
-      // Simpan detail pesanan selisih ongkir untuk rincian UI dan Excel
-      const diffAbs = Math.abs(selisihOngkir)
+
+    // Selisih Ongkir: hanya jika netShipping < 0 (ongkir kurir lebih mahal dari ongkir pembeli) maka beban penjual
+    if (netShipping < 0) {
+      const diffAbs = Math.abs(netShipping)
+      shippingDifferenceTotal = D_ADD(shippingDifferenceTotal, new Decimal(diffAbs))
+
+      // Tarik Nama Produk & SKU dari orderProductMap via Nomor Invoice
+      let diffPn = pn, diffSku = sku
+      if (orderItems.length > 0) {
+        const match = sku && sku !== '-' ? orderItems.find(i => i.sku && i.sku === sku) : orderItems[0]
+        if (match) { diffPn = match.name || pn; if (!diffSku || diffSku === '-') diffSku = match.sku }
+      }
+
       const diffItem = {
         orderId: orderId || '-',
-        product: pn || '-',
-        sku: sku || '-',
+        product: diffPn || '-',
+        sku: diffSku || '-',
         resi: '-',
         difference: diffAbs,
-        shippingDiffSource: 'Selisih Ongkos Kirim',
+        shippingDiffSource: 'Selisih Ongkir',
         type: 'shipping_difference'
       }
       const existingIdx = shippingDifferenceItems.findIndex(
-        (i) => i.orderId === orderId && i.product === pn && i.difference === diffAbs
+        (i) => i.orderId === orderId && i.product === diffPn && i.difference === diffAbs
       )
       if (existingIdx === -1) {
         shippingDifferenceItems.push(diffItem)
         claims.push(diffItem)
       }
+
+      const key = 'selisih ongkir'
+      if (!deductionBreakdownMap[key]) deductionBreakdownMap[key] = { label: 'Selisih Ongkir', amount: 0 }
+      deductionBreakdownMap[key].amount += diffAbs
     }
+
+    scanRowForDynamicCosts(row, Object.keys(row), deductionBreakdownMap, usedColsSet)
   }
-  let tsd = 0; const soids = new Set()
-  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd += p.settlementAmount } else if (!p.orderId) tsd += p.settlementAmount }
+  let tsd = new Decimal(0); const soids = new Set()
+  for (const p of Object.values(products)) { if (p.orderId && !soids.has(p.orderId)) { soids.add(p.orderId); tsd = D_ADD(tsd, new Decimal(p.settlementAmount || 0)) } else if (!p.orderId) tsd = D_ADD(tsd, new Decimal(p.settlementAmount || 0)) }
   const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
-  const totalGrossDeductionVal = Math.round(Object.values(deductionBreakdownMap).reduce((acc, d) => acc + Math.abs(d.amount || 0), 0))
+  const totalGrossNum = D_TO_NUM(totalGross), totalSettlementNum = D_TO_NUM(totalSettlement)
+  const totalRefundCostsNum = D_TO_NUM(totalRefundCosts)
+  const shippingDifferenceTotalNum = D_TO_NUM(shippingDifferenceTotal)
+  const totalGrossDeductionVal = Math.max(0, Math.round(totalGrossNum - totalSettlementNum))
   // Rekonsiliasi akhir: alokasikan sisa selisih ke 'Lainnya / Tidak Teridentifikasi' jika ada
-  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal, rows)
-  const summary = { totalGross, rawFileSettlementTotal: totalSettlement, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: tsd, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCosts, shippingDifferenceTotal: shippingDifferenceTotal, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
+  const excludedHeaders = []
+  if (colLookup.buyerShipping) excludedHeaders.push(colLookup.buyerShipping)
+  if (colLookup.shippingFee) excludedHeaders.push(colLookup.shippingFee)
+  if (colLookup.settlementAmount) excludedHeaders.push(colLookup.settlementAmount)
+  reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal, rows, headers && headers.length > 0 ? headers : Object.keys(rows[0] || {}), totalGrossNum, totalSettlementNum, excludedHeaders)
+  const summary = { totalGross: totalGrossNum, rawFileSettlementTotal: totalSettlementNum, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: totalSettlementNum, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCostsNum, shippingDifferenceTotal: shippingDifferenceTotalNum, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
 }
 
@@ -6245,7 +6881,7 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
   switch (marketplace) {
     case 'shopee': return nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
     case 'tiktok': return nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, adjustmentRows, orderProductMap)
-    case 'tokopedia': return nativeParseTokopedia(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    case 'tokopedia': return nativeParseTokopedia(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
     case 'lazada': return nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
     case 'bukalapak': return nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
     case 'blibli': return nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
@@ -6262,12 +6898,12 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
 function buildOrderProductMap(allUploadedFiles, marketplace) {
   const orderProductMap = new Map()
   const ORDER_COLUMN_ALIASES = {
-    orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak'],
+    orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak', 'nomor invoice', 'no invoice', 'invoice'],
     productName: ['product name', 'item name', 'product title', 'item title', 'nama produk', 'nama barang', 'nama item', 'judul produk', 'judul barang', 'goods name', 'merchandise name', 'produk', 'item', 'barang', 'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia', 'nama produk lazada', 'sku name', 'sku penjual'],
     sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli', 'sku induk'],
-    quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit'],
+    quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit', 'jumlah produk dibeli'],
     variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
-    orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal'],
+    orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal produk (idr)', 'harga awal (idr)'],
     shippingFeeAfterDiscount: ['shipping fee after discount', 'ongkir setelah diskon', 'biaya pengiriman setelah diskon', 'shipping fee net', 'ongkir bersih'],
     skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price'],
   }

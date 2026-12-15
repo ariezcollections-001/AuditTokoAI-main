@@ -697,7 +697,7 @@ export default function ResultsSection({
 
         for (let i = 1; i < rows.length; i++) {
           const row = rows[i]
-          if (!row || row.every((cell) => cell == null || String(cell).trim() === '')) continue
+          if (!row || row.every((/** @type {any} */ cell) => cell == null || String(cell).trim() === '')) continue
 
           const sku = skuCol >= 0 ? cellValue(row[skuCol]).trim() : ''
           const name = nameCol >= 0 ? cellValue(row[nameCol]).trim() : ''
@@ -1005,7 +1005,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v6.1-ui-layout
+              v8.2-tokopedia-gross-fix
             </span>
           </p>
         </div>

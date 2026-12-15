@@ -744,6 +744,14 @@ const NON_FINANCIAL_KEYWORDS = [
 function isNonFinancialColumn(header) {
   if (!header) return false
   const h = String(header).toLowerCase()
+  // Jangan blokir kolom yang mengandung (idr) — itu sufiks mata uang Rupiah,
+  // bukan kolom ID. Keyword 'id' dalam NON_FINANCIAL_KEYWORDS secara substring
+  // match terhadap '(idr)' dan salah memblokir kolom biaya Tokopedia seperti
+  // "Diskon Produk Penjual (IDR)", "Biaya Layanan Tokopedia (IDR)", dll.
+  if (h.includes('(idr)')) {
+    const keywordsWithoutId = NON_FINANCIAL_KEYWORDS.filter(kw => kw !== 'id')
+    return keywordsWithoutId.some(kw => h.includes(kw.toLowerCase()))
+  }
   return NON_FINANCIAL_KEYWORDS.some(kw => h.includes(kw.toLowerCase()))
 }
 

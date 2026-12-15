@@ -177,7 +177,29 @@ export default function UploadSection({
       t.includes('laporan penghasilan penjual')
     )
 
-    // --- Sinyal kuat: file Daftar Pesanan (ORDER) — DIPERIKSA DULU sebelum SETTLEMENT ---
+    // === TOKOPEDIA SETTLEMENT/INCOME DETECTION (DIPERIKSA SEBELUM ORDER) ===
+    // File laporan keuangan/saldo Tokopedia memiliki kolom unik yang TIDAK ada
+    // di file Order. Deteksi ini harus diletakkan SEBELUM deteksi ORDER agar
+    // file Settlement dengan 'Nomor Invoice' + kolom produk tidak salah terklasifikasi
+    // sebagai ORDER.
+    const tokopediaSettlementColumnKeywords = [
+      'total dana diterima penjual', 'biaya layanan tokopedia',
+      'biaya layanan bebas ongkir', 'biaya transaksi pembayaran',
+      'total dana diterima', 'harga awal produk', 'ongkir dibayar pembeli',
+      'ongkir diteruskan ke kurir', 'diskon produk penjual', 'voucher penjual',
+      'biaya ongkir pengembalian barang', 'kredit (rp)', 'debit (rp)',
+      'saldo (rp)', 'saldo akhir', 'tipe transaksi', 'jenis transaksi',
+      'nominal (rp)'
+    ]
+    const hasTokopediaSettlementColumns = allTexts.some(t =>
+      tokopediaSettlementColumnKeywords.some(kw => t.includes(kw))
+    )
+
+    if (hasTokopediaSettlementColumns) {
+      return 'SETTLEMENT'
+    }
+
+    // --- Sinyal kuat: file Daftar Pesanan (ORDER) — DIPERIKSA SETELAH SETTLEMENT ---
     // File ORDER genuinely memiliki kolom ID pesanan bersama rincian produk
     // (Nama Produk, SKU, dan/atau Jumlah). Jika pola ini terpenuhi dalam isi
     // file, klasifikasikan sebagai ORDER agar nama produk / SKU masuk ke
@@ -206,11 +228,6 @@ export default function UploadSection({
       return 'ORDER'
     }
 
-    // --- Deteksi khusus TOKOPEDIA: SETTLEMENT (Saldo Penghasilan / mutasi rekening) ---
-    // File Tokopedia format mutasi rekening/penghasilan mengandung kolom keuangan tertentu.
-    // Nama kolom bisa bervariasi (misal: 'No Invoice' bukan 'Nomor Invoice', 'Tipe' bukan 'Tipe Transaksi').
-    // Dicek SETELAH ORDER agar file Order yang nama filenya mengandung kata kunci
-    // 'penghasilan'/'saldo' tetap terklasifikasi sebagai ORDER.
     const tokopediaSettlementHeaderKeywords = [
       'nomor invoice', 'no invoice', 'invoice', 'nomor inv', 'no inv',
       'tanggal', 'tipe transaksi', 'jenis transaksi', 'tipe', 'keterangan', 'deskripsi',

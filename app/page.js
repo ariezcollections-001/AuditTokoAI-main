@@ -641,23 +641,14 @@ export default function Home() {
         // Produk dengan SKU yang sama digabungkan per SKU (bukan per nomor pesanan).
         if (allUploadedFiles && allUploadedFiles.length > 1) {
           const orderFiles = allUploadedFiles.filter((f) => {
+            // Klasifikasi role sudah dilakukan oleh classifyFileRole di
+            // UploadSection.js (dengan deteksi Tokopedia Settlement terlebih
+            // dahulu sebelum deteksi ORDER), jadi percayai properti role.
+            // Jangan tambahkan pemeriksaan isSettlementLike di sini karena
+            // bisa salah memfilter file Order Tokopedia yang memiliki header
+            // yang terlihatan seperti settlement (misal 'Total Penjualan').
             if (f.role !== 'ORDER') return false
-            // Anti-hardcode safeguard: pastikan file yang digunakan untuk
-            // membangun orderProductMap adalah file ORDER asli (All Orders),
-            // bukan file Settlement yang salah terklasifikasi sebagai ORDER.
-            // File Settlement biasanya mengandung kolom total omzet/dana cair
-            // yang tidak boleh mencemari orderProductMap (Nama Produk & SKU
-            // harus diambil dari file All Orders, bukan Settlement).
-            const hTexts = (f.headers || []).map(h => String(h || '').toLowerCase())
-            const isSettlementLike = hTexts.some(t =>
-              t.includes('total income') ||
-              t.includes('total settlement') ||
-              t.includes('total penjualan') ||
-              t.includes('dana cair') ||
-              t.includes('payout') ||
-              t.includes('total penghasilan')
-            )
-            return !isSettlementLike
+            return true
           })
           const settlementFiles = allUploadedFiles.filter((f) => f.role === 'SETTLEMENT')
 
@@ -1311,6 +1302,20 @@ export default function Home() {
         } catch (e) {
           console.warn('[AUTO-MERGE] applyAutoMergeAndGrouping skipped:', e.message);
         }
+        // === Pastikan deductionBreakdown & shippingDifferenceItems dari hasil
+        // parsing Settlement tetap utuh di result.summary setelah proses
+        // penggabungan file (tidak dikosongkan atau tertimpa), sehingga
+        // tabel "Pecahan Potongan per Kolom Asli Excel" dan
+        // "Rincian Selisih Ongkir (Beban Penjual)" merender data aslinya. ===
+        if (result.summary) {
+          result.summary.deductionBreakdown = Array.isArray(result.summary.deductionBreakdown)
+            ? result.summary.deductionBreakdown
+            : []
+          result.summary.shippingDifferenceItems = Array.isArray(result.summary.shippingDifferenceItems)
+            ? result.summary.shippingDifferenceItems
+            : []
+        }
+
 
         setAnalysisResult(normalizeAnalysisResult(result))
 
