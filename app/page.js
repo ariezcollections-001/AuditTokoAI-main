@@ -874,20 +874,19 @@ export default function Home() {
 
             // === Kamus alias kolom lintas marketplace untuk orderProductMap ===
             const ORDER_COLUMN_ALIASES = {
-              orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak'],
-              productName: ['product name', 'item name', 'product title', 'item title', 'nama produk', 'nama barang', 'nama item', 'judul produk', 'judul barang', 'goods name', 'merchandise name', 'produk', 'item', 'barang', 'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia', 'nama produk lazada', 'sku name', 'sku penjual'],
-              sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli'],
+              orderId: ['order id', 'order number', 'order sn', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'id pesanan', 'id order', 'transaction id', 'reference id', 'orderid', 'ordernumber', 'orderitemid', 'pesanan id', 'no pemesanan', 'order id shopee', 'order id tiktok', 'order id tokopedia', 'order id lazada', 'order id bukalapak'],
+              productName: ['product name', 'item name', 'product title', 'item title', 'nama produk', 'nama barang', 'nama item', 'judul produk', 'judul barang', 'goods name', 'merchandise name', 'produk', 'item', 'barang', 'itemname', 'nama produk shopee', 'nama produk tiktok', 'nama produk tokopedia', 'nama produk lazada', 'sku name', 'sku penjual'],
+              sku: ['seller sku', 'sku', 'merchant sku', 'product sku', 'item sku', 'sku variasi', 'variation sku', 'kode sku', 'kode barang', 'kode produk', 'kode item', 'item code', 'product code', 'barcode', 'ean', 'upc', 'sku id', 'nomor sku', 'sku toko', 'tiktok sku', 'shopee sku', 'lazada sku', 'blibli sku', 'merchant sku blibli', 'sellersku'],
               quantity: ['quantity', 'qty', 'item quantity', 'sku quantity', 'jumlah', 'qty terjual', 'jumlah terjual', 'terjual', 'sold qty', 'quantity sold', 'order qty', 'item qty', 'pcs', 'jumlah pcs', 'jumlah unit', 'jumlah produk dibeli'],
               variation: ['variation', 'varian', 'variant', 'sku variasi', 'variasi', 'option', 'opsi', 'varian produk'],
               orderDate: ['order created time', 'created time', 'order date', 'tanggal pesanan', 'waktu pesanan', 'tanggal', 'date', 'order settled time', 'order creation date'],
               orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk'],
-              skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price', 'unit price', 'harga satuan', 'paid price']
+              skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price', 'unit price', 'harga satuan', 'paid price', 'paidprice', 'unitprice']
             }
 
             const resolveColumn = (row, mapping, key, aliasList) => {
-              const mapped = mapping && mapping[key]
-              if (mapped && row[mapped] !== undefined && row[mapped] !== '') return row[mapped]
-              // Fallback: scan row keys secara langsung dengan alias (anti-hardcode nama kolom)
+              // Prioritaskan alias kolom (misal orderNumber) sebelum mapping (misal orderItemId)
+              // agar kolom "orderNumber" selalu diutamakan atas "orderItemId" sebagai kunci nomor pesanan.
               const lcAliases = aliasList.map(a => String(a).toLowerCase().trim())
               // Generate candidate key variants dari setiap row key untuk menangani
               // normalisasi header oleh parseExcelFile (spasi <-> underscore <-> case)
@@ -896,7 +895,7 @@ export default function Home() {
                 const low = normalizeKey(k)
                 const variants = new Set([low])
                 variants.add(low.replace(/_/g, ' '))   // order_id -> order id
-                variants.add(low.replace(/\s+/g, '_')) // order id -> order_id
+                variants.add(low.replace(/\\s+/g, '_')) // order id -> order_id
                 variants.add(low.replace(/[^a-z0-9]/g, '')) // orderid
                 return variants
               }
@@ -908,8 +907,14 @@ export default function Home() {
                 // 2. substring match alias
                 if (lcAliases.some(a => [...variants].some(v => v.includes(a) || a.includes(v)))) return rv
               }
+              // Fallback: gunakan mapping dari smartMapHeaders jika alias tidak cocok
+              const mapped = mapping && mapping[key]
+              if (mapped && row[mapped] !== undefined && row[mapped] !== '') return row[mapped]
               return undefined
             }
+
+            const returnOrderLookup = {}
+
 
             for (const ofile of orderFiles) {
               const { records: orecords, mapping: omapping } = ofile
@@ -930,8 +935,36 @@ export default function Home() {
                 })
               })
 
+              // === Helper: pencarian nilai kolom secara case-insensitive ===
+              // Digunakan sebagai fallback untuk header camelCase Lazada (orderNumber,
+              // sellerSku, itemName, paidPrice, unitPrice) agar tidak sensitif huruf
+              // besar/kecil atau spasi/underscore.
+              const getRowValueCI = (row, aliasList) => {
+                const lcAliases = aliasList.map(a => String(a).toLowerCase().trim())
+                for (const [rk, rv] of Object.entries(row)) {
+                  if (rv === undefined || rv === '') continue
+                  const rkLow = String(rk || '').toLowerCase().trim()
+                  if (lcAliases.includes(rkLow)) return rv
+                  const rkClean = rkLow.replace(/[^a-z0-9]/g, '')
+                  if (lcAliases.some(a => a.replace(/[^a-z0-9]/g, '') === rkClean)) return rv
+                }
+                return undefined
+              }
+
+              const rowKeysLower = Object.keys(orecords[0] || {}).map(k => String(k || '').toLowerCase().trim())
+              const orderNumberCol = Object.keys(orecords[0] || {}).find(k => k.toLowerCase() === 'ordernumber')
+              const itemNameCol = Object.keys(orecords[0] || {}).find(k => k.toLowerCase() === 'itemname')
+              const sellerSkuCol = Object.keys(orecords[0] || {}).find(k => k.toLowerCase() === 'sellersku')
+              const paidPriceCol = Object.keys(orecords[0] || {}).find(k => k.toLowerCase() === 'paidprice')
+              const unitPriceCol = Object.keys(orecords[0] || {}).find(k => k.toLowerCase() === 'unitprice')
+
               for (const row of orecords) {
-                const oidRaw = resolveColumn(row, omapping, 'orderId', ORDER_COLUMN_ALIASES.orderId)
+                const forcedOidRaw = orderNumberCol ? row[orderNumberCol] : undefined
+                const forcedPnRaw = itemNameCol ? row[itemNameCol] : undefined
+                const forcedSkuRaw = sellerSkuCol ? row[sellerSkuCol] : undefined
+                const forcedSkuPriceRaw = paidPriceCol ? row[paidPriceCol] : (unitPriceCol ? row[unitPriceCol] : undefined)
+
+                const oidRaw = forcedOidRaw ?? resolveColumn(row, omapping, 'orderId', ORDER_COLUMN_ALIASES.orderId) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.orderId)
                 const oid = oidRaw !== undefined ? String(oidRaw).trim() : ''
                 if (!oid) continue
                 // Skip baris deskripsi kolom (TikTok All Orders baris ke-2):
@@ -950,27 +983,30 @@ export default function Home() {
                   console.log(`[DEBUG MERGE] Skip desc-col row in ${ofile.name}: orderId="${oid}"`)
                   continue
                 }
+                // === Semua status pesanan diizinkan (Delivered, Canceled, Cancelled, Failed Delivery, dll.)
+                // Jangan difilter berdasarkan status agar orderProductMap mencakup
+                // seluruh pesanan termasuk yang gagal kirim COD / retur.
                 const normOid = normalizeOrderId(oid)
 
-                const pnRaw = resolveColumn(row, omapping, 'productName', ORDER_COLUMN_ALIASES.productName)
+                const pnRaw = forcedPnRaw ?? resolveColumn(row, omapping, 'productName', ORDER_COLUMN_ALIASES.productName) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.productName)
                 const pn = pnRaw !== undefined ? String(pnRaw).trim() : ''
 
-                const skuRaw = resolveColumn(row, omapping, 'sku', ORDER_COLUMN_ALIASES.sku)
+                const skuRaw = forcedSkuRaw ?? resolveColumn(row, omapping, 'sku', ORDER_COLUMN_ALIASES.sku) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.sku)
                 const sku = skuRaw !== undefined ? String(skuRaw).trim() : ''
 
-                const variRaw = resolveColumn(row, omapping, 'variation', ORDER_COLUMN_ALIASES.variation)
+                const variRaw = resolveColumn(row, omapping, 'variation', ORDER_COLUMN_ALIASES.variation) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.variation)
                 const vari = variRaw !== undefined ? String(variRaw).trim() : ''
 
-                const qtyRaw = resolveColumn(row, omapping, 'quantity', ORDER_COLUMN_ALIASES.quantity)
+                const qtyRaw = resolveColumn(row, omapping, 'quantity', ORDER_COLUMN_ALIASES.quantity) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.quantity)
                 const qty = qtyRaw !== undefined ? Math.max(1, parseInt(qtyRaw) || 1) : 1
 
-                const createdTimeRaw = resolveColumn(row, omapping, 'orderDate', ORDER_COLUMN_ALIASES.orderDate)
+                const createdTimeRaw = resolveColumn(row, omapping, 'orderDate', ORDER_COLUMN_ALIASES.orderDate) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.orderDate)
                 const createdTime = createdTimeRaw !== undefined ? String(createdTimeRaw) : ''
 
-                const orderAmtRaw = resolveColumn(row, omapping, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount)
+                const orderAmtRaw = resolveColumn(row, omapping, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.orderAmount)
                 const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0
 
-                const skuUnitPriceRaw = resolveColumn(row, omapping, 'skuUnitOriginalPrice', ORDER_COLUMN_ALIASES.skuUnitOriginalPrice)
+                const skuUnitPriceRaw = forcedSkuPriceRaw ?? resolveColumn(row, omapping, 'skuUnitOriginalPrice', ORDER_COLUMN_ALIASES.skuUnitOriginalPrice) ?? getRowValueCI(row, ORDER_COLUMN_ALIASES.skuUnitOriginalPrice)
                 const skuUnitOriginalPrice = skuUnitPriceRaw !== undefined ? parseNumberUniversal(skuUnitPriceRaw) : 0
 
                 totalOrderRows++
@@ -979,6 +1015,16 @@ export default function Home() {
                   orderProductMap[normOid] = []
                 }
                 orderProductMap[normOid].push({ name: pn || '', sku: sku || '-', qty, originalOrderId: oid, variation: vari || '', createdTime: createdTime || '', orderAmount: orderAmount, skuUnitOriginalPrice })
+                // Isi returnOrderLookup untuk enrich tabel Rincian Barang Retur
+                // (termasuk pesanan Canceled / Cancelled / Batal yang mungkin
+                // tidak dihitung sebagai penjualan namun perlu nama/harga produk)
+                if (!returnOrderLookup[normOid]) {
+                  returnOrderLookup[normOid] = {
+                    name: pn || '',
+                    sku: sku || '-',
+                    skuUnitOriginalPrice: skuUnitOriginalPrice
+                  }
+                }
               }
             }
 
@@ -1249,38 +1295,78 @@ export default function Home() {
             const fillProductFromOrderMap = (items) => {
               for (const item of items) {
                 const normOid = normalizeOrderId(item.orderId || '')
-                if (!normOid || !orderProductMap[normOid]) continue
+                // Selalu bersihkan nama produk dari teks keterangan biaya,
+                // meskipun orderProductMap tidak punya entri untuk order ini.
+                if (item.productName !== undefined) {
+                  const isCostText = /ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/i.test(String(item.productName))
+                  if (isCostText) {
+                    item.productName = item.productName.replace(/ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/gi, '').trim() || '-'
+                  }
+                }
                 const orderItems = orderProductMap[normOid]
-                if (!orderItems || orderItems.length === 0) continue
+                // Fallback ke returnOrderLookup jika orderProductMap tidak punya entri
+                // (misal pesanan Canceled / Batal yang hanya ada di Account Statement)
+                const lookupOrderItems = orderItems || (returnOrderLookup[normOid] ? [returnOrderLookup[normOid]] : [])
+                if (!normOid || !lookupOrderItems || lookupOrderItems.length === 0) continue
                 // Gabungkan semua nama produk dalam satu nomor pesanan dengan koma
-                const joinedNames = orderItems
+                const joinedNames = lookupOrderItems
                   .map((oi) => oi.name && oi.name.trim() !== '' ? oi.name : '')
                   .filter(Boolean)
                 const finalName = joinedNames.length > 0 ? joinedNames.join(', ') : ''
                 // Ambil SKU: prioritas item yang memiliki SKU, kalau tidak ada ambil dari item pertama
-                const matchedSku = orderItems.find((oi) => oi.sku && oi.sku !== '-') || orderItems[0]
+                const matchedSku = lookupOrderItems.find((oi) => oi.sku && oi.sku !== '-') || lookupOrderItems[0]
                 const finalSku = matchedSku.sku && matchedSku.sku !== '-' ? matchedSku.sku : (item.sku || '-')
                 // Cari order item yang cocok dengan SKU atau nama produk item ini
                 // (untuk mengisi quantity dan harga produk asli pada tabel retur)
-                const matchedItem = orderItems.find(oi =>
+                const matchedItem = lookupOrderItems.find(oi =>
                   (item.sku && item.sku !== '-' && oi.sku && oi.sku !== '-' && oi.sku === item.sku) ||
                   (item.productName && oi.name && String(oi.name).trim() === String(item.productName).trim())
-                ) || orderItems[0]
+                ) || lookupOrderItems[0]
                 // Isi properti yang dibaca oleh tabel retur (HppInputTable): productName, sku
+                // Prioritaskan Nama Produk asli dari file Order (itemName / productName)
+                // jika nama saat ini kosong, "-", atau berisi teks keterangan biaya
+                // (seperti "Ongkir gagal kirim COD" / "Return Shipping Fee").
                 if (item.productName !== undefined) {
-                  if (finalName) item.productName = finalName
+                  const isGenericOrCostText = !item.productName ||
+                    item.productName === '-' ||
+                    /ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/i.test(String(item.productName))
+                  // Gunakan nama dari matchedItem atau item lain dalam order jika finalName kosong
+                  const anyNamedItem = lookupOrderItems.find(oi => oi.name && oi.name.trim() !== '' && !/ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/i.test(oi.name))
+                  const fallbackName = finalName || (anyNamedItem ? anyNamedItem.name : '') || (matchedItem && matchedItem.name && matchedItem.name.trim() !== '' ? matchedItem.name : '')
+                  if ((isGenericOrCostText || !item.productName) && fallbackName) {
+                    item.productName = fallbackName
+                  }
                 }
-                if (item.sku !== undefined) {
+                // Timpa harga produk dengan Harga Produk asli dari file Order
+                // (paidPrice / unitPrice) apabila harga produk saat ini bernilai 0.
+                // Cari harga dari matchedItem atau item lain dalam order yang memiliki skuUnitOriginalPrice.
+                if ((item.productPrice === undefined || item.productPrice === 0 || item.productPrice === null) && lookupOrderItems && lookupOrderItems.length > 0) {
+                  const itemWithPrice = lookupOrderItems.find(oi => oi.skuUnitOriginalPrice && oi.skuUnitOriginalPrice > 0) || matchedItem
+                  if (itemWithPrice && itemWithPrice.skuUnitOriginalPrice) {
+                    item.productPrice = itemWithPrice.skuUnitOriginalPrice
+                  }
+                }
+                if ((item.originalProductPrice === undefined || item.originalProductPrice === 0 || item.originalProductPrice === null) && lookupOrderItems && lookupOrderItems.length > 0) {
+                  const itemWithPrice = lookupOrderItems.find(oi => oi.skuUnitOriginalPrice && oi.skuUnitOriginalPrice > 0) || matchedItem
+                  if (itemWithPrice && itemWithPrice.skuUnitOriginalPrice) {
+                    item.originalProductPrice = itemWithPrice.skuUnitOriginalPrice
+                  }
+                }
+                if (item.sku === undefined || item.sku === '' || item.sku === '-') {
                   if (finalSku && finalSku !== '-') item.sku = finalSku
+                } else if (item.sku !== undefined && finalSku && finalSku !== '-') {
+                  item.sku = finalSku
                 }
                 // Isi quantity (Jumlah PCS) dan harga produk asli dari file Order
                 if (item.quantity !== undefined && matchedItem && matchedItem.qty) {
                   item.quantity = matchedItem.qty
                 }
-                if (item.productPrice !== undefined && matchedItem && matchedItem.skuUnitOriginalPrice) {
+                // Timpa harga produk dengan Harga Produk asli dari file Order
+                // (paidPrice / unitPrice) apabila harga produk saat ini bernilai 0.
+                if ((item.productPrice === undefined || item.productPrice === 0 || item.productPrice === null) && matchedItem && matchedItem.skuUnitOriginalPrice) {
                   item.productPrice = matchedItem.skuUnitOriginalPrice
                 }
-                if (item.originalProductPrice !== undefined && matchedItem && matchedItem.skuUnitOriginalPrice) {
+                if ((item.originalProductPrice === undefined || item.originalProductPrice === 0 || item.originalProductPrice === null) && matchedItem && matchedItem.skuUnitOriginalPrice) {
                   item.originalProductPrice = matchedItem.skuUnitOriginalPrice
                 }
                 // Isi properti yang dibaca oleh tabel selisih ongkir (ResultsSection): product, sku

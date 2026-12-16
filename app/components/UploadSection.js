@@ -199,6 +199,17 @@ export default function UploadSection({
       return 'SETTLEMENT'
     }
 
+    // === Lazada Orders (74 kolom camelCase) → ORDER =====
+    // Header: orderNumber, sellerSku, itemName, paidPrice, status, orderItemId, dll.
+    const lazadaOrderHasOrderNumber = allTexts.some(t => t.includes('ordernumber'))
+    const lazadaOrderHasSellerSku = allTexts.some(t => t.includes('sellersku'))
+    const lazadaOrderHasItemName = allTexts.some(t => t.includes('itemname'))
+    const lazadaOrderHasPaidPrice = allTexts.some(t => t.includes('paidprice'))
+    if ((lazadaOrderHasOrderNumber && lazadaOrderHasSellerSku && lazadaOrderHasItemName) ||
+        (lazadaOrderHasOrderNumber && lazadaOrderHasPaidPrice)) {
+      return 'ORDER'
+    }
+
     const fname = String(fileName || '').toLowerCase()
     const nameHasSettlementKeywords = fname.includes('saldo penghasilan') ||
       fname.includes('settlement') ||

@@ -1010,7 +1010,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v10.2-lazada-deduction-exact
+              v12.4-lazada-detect-ordernumber
             </span>
           </p>
         </div>
@@ -1086,7 +1086,7 @@ const borderGlowStyle = `
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Total Pesanan Retur</h4>
             </div>
-            <p className="text-2xl font-bold text-amber-700">{summary?.totalUnitsReturned || 0}</p>
+            <p className="text-2xl font-bold text-amber-700">{returnedOrders.length || summary?.totalUnitsReturned || 0}</p>
             <p className="text-[10px] text-slate-500 mt-0.5">Pesanan retur / batal</p>
           </div>
           <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
