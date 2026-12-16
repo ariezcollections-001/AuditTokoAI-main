@@ -1329,6 +1329,7 @@ export default function Home() {
                 if (item.productName !== undefined) {
                   const isGenericOrCostText = !item.productName ||
                     item.productName === '-' ||
+                    item.productName.startsWith('Pesanan #') ||
                     /ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/i.test(String(item.productName))
                   // Gunakan nama dari matchedItem atau item lain dalam order jika finalName kosong
                   const anyNamedItem = lookupOrderItems.find(oi => oi.name && oi.name.trim() !== '' && !/ongkir gagal kirim|cod|return shipping fee|biaya hangus|selisih ongkir/i.test(oi.name))

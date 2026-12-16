@@ -554,7 +554,12 @@ export default function UploadSection({
         if (records && records.length > 0) {
           const firstCol = headers[0] || ''
           const beforeLen = records.length
+          // Cari kolom "No. Pesanan" dalam headers agar baris transaksi Shopee valid
+          // tidak pernah dihapus oleh filter deskripsi TikTok.
+          const orderNoHeader = headers.find(h => String(h || '').toLowerCase().includes('no. pesanan') || String(h || '').toLowerCase().includes('no pesanan'))
           records = records.filter((row) => {
+            // Jika baris memiliki nilai nomor pesanan valid, selalu pertahankan
+            if (orderNoHeader && String(row[orderNoHeader] || '').trim() !== '') return true
             const val = String(row[firstCol] || '').trim()
             if (!val) return false
             // Jika nilai kolom pertama lebih dari 40 karakter dan mengandung spasi,
@@ -799,11 +804,15 @@ export default function UploadSection({
     console.log('[DEBUG MERGE] UploadSection: files received:', results.length, '| Settlement:', results.filter((f) => f.role === 'SETTLEMENT').length, '| Order:', results.filter((f) => f.role === 'ORDER').length, '| Unknown:', results.filter((f) => f.role === 'UNKNOWN').length)
     console.log('[DEBUG MERGE] UploadSection: file roles:', results.map(f => ({ name: f.name, role: f.role })))
 
-    // Setelah semua file diunggah, cari file SETTLEMENT utama untuk diproses
-    // File ORDER (termasuk Lazada_Order_Overview) HANYA digunakan sebagai
-    // pelengkap data produk/SKU (orderData) bagi file Settlement melalui
-    // orderProductMap — JANGAN diproses terpisah sebagai laporan Settlement
-    // mandiri yang memicu error "kolom Harga Jual dan Total Dana Cair tidak terdeteksi".
+    // ============================================================================
+    // GUARD MULTI-UPLOAD v13.7: Hanya file SETTLEMENT/Income yang diproses
+    // sebagai laporan keuangan utama oleh dispatchParseReport → nativeParseShopee.
+    // File ORDER (termasuk Lazada_Order_Overview, Shopee Order Daftar Pesanan,
+    // dll.) HANYA digunakan sebagai pelengkap orderProductMap (Nama Produk, SKU,
+    // Qty) bagi parser Settlement via allUploadedFiles. JANGAN pernah mengirim
+    // file Order tunggal ke nativeParseShopee karena tidak berisi kolom dana
+    // cair (Total Penghasilan / Settlement Amount) → hasil akan Rp 0.
+    // ============================================================================
     const settlementFile = results.find((f) => f.role === 'SETTLEMENT')
     if (settlementFile && settlementFile.role === 'SETTLEMENT') {
       const { records, headers, mapping, name, marketplace: mp, requiredColumnConfidence, adjustmentRows } = settlementFile
@@ -830,13 +839,16 @@ export default function UploadSection({
         }
       }
     } else if (results.length > 0) {
-      // Tidak ada file SETTLEMENT (Income). File ORDER atau UNKNOWN tidak bisa
-      // diproses sendirian karena tidak berisi total omzet dan dana cair.
-      // Minta pengguna untuk mengunggah file Settlement terlebih dahulu.
+      // GUARD v13.7: Tidak ada file SETTLEMENT (Income). File ORDER atau UNKNOWN
+      // tidak bisa diproses sendirian karena tidak berisi total omzet dan dana cair.
+      // Tampilkan pesan peringatan yang ramah agar pengguna tidak terjebak di hasil Rp 0.
       const orderCount = results.filter((f) => f.role === 'ORDER').length
+      const onlyOneOrderFile = orderCount === 1 && results.length === 1
       setError(
-        orderCount > 0
-          ? 'File Pesanan terdetensi, tetapi file Settlement (Laporan Penghasilan/Income) belum diunggah. Silakan unggah kedua file sekaligus.'
+        onlyOneOrderFile
+          ? 'Anda mengunggah file Daftar Pesanan (Order). File ini hanya berisi detail produk (Nama Produk, SKU, Jumlah) tanpa kolom dana cair (Total Penghasilan / Settlement Amount). Hasil audit akan Rp 0 jika diproses sendirian. Silakan unggah juga file Laporan Penghasilan / Settlement (Income) sekaligus agar omzet dan laba dapat dihitung.'
+          : orderCount > 0
+          ? 'File Pesanan terdetensi, tetapi file Settlement (Laporan Penghasilan/Income) belum diunggah. Silakan unggah kedua file sekaligus (Income sebagai utama, Order sebagai pelengkap produk).'
           : 'Tidak ada file Settlement (Laporan Penghasilan/Income) yang valid. Silakan unggah file Settlement terlebih dahulu.'
       )
     }

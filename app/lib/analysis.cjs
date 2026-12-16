@@ -2122,6 +2122,40 @@ function scanAllSheets(workbook) {
     )
 
     const isAdjustment = lowerName.includes('penyesuaian') || lowerName.includes('adjustment')
+
+    // === Shopee Income: potong kop metadata atas & sub-tabel penutup bawah ===
+    // Baris header utama adalah baris yang secara bersamaan mengandung kolom
+    // "No. Pesanan" dan "Total Penghasilan" (case-insensitive). Jika header
+    // ditemukan di baris bukan pertama (karena kop metadata di atasnya), baris
+    // di atasnya sudah tidak masuk ke records (records = rows.slice di atas).
+    // Saring baris data di bawah header sehingga hanya baris dengan nilai nomor
+    // pesanan transaksi valid pada kolom "No. Pesanan" yang diteruskan ke parser;
+    // abaikan baris kosong dan baris judul penutup sub-tabel "Tanggal Penyesuaian"
+    // yang terletak di baris paling bawah.
+    if (!isAdjustment) {
+      const lowerHeaders = headers.map(h => String(h || '').toLowerCase())
+      const hasOrderNoHeader = lowerHeaders.some(h => h.includes('no. pesanan') || h.includes('no pesanan'))
+      const hasTotalIncomeHeader = lowerHeaders.some(h => h.includes('total penghasilan') || h.includes('total income'))
+      if (hasOrderNoHeader && hasTotalIncomeHeader) {
+        const orderNoIdx = lowerHeaders.findIndex(h => h.includes('no. pesanan') || h.includes('no pesanan'))
+        if (orderNoIdx >= 0) {
+          const orderNoHeader = headers[orderNoIdx]
+          const beforeLen = records.length
+          const trimmedRecords = records.filter((row) => {
+            const val = String(row[orderNoHeader] || '').trim()
+            if (!val) return false
+            const rowText = Object.values(row).map(v => String(v || '')).join(' ').toLowerCase()
+            if (rowText.includes('tanggal penyesuaian')) return false
+            return true
+          })
+          records.splice(0, records.length, ...trimmedRecords)
+          if (trimmedRecords.length < beforeLen) {
+            console.log(`[SHOPEE TRIM] ${sheetName}: dibuang ${beforeLen - trimmedRecords.length} baris kop metadata/penutup, tersisa ${trimmedRecords.length} baris data`)
+          }
+        }
+      }
+    }
+
     sheetInfo.push({ name: sheetName, type: isAdjustment ? 'adjustment' : 'transaction', headerRow: headerRowIdx, recordCount: records.length })
 
     if (isAdjustment) {
@@ -5338,7 +5372,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   let originalIndexCounter = 0
 
   // Fallback deteksi kolom utama untuk file Shopee Income.released (tanpa mapping dari smartMapHeaders)
-  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbRefundCol
+  let fbOrderIdCol, fbProductPriceCol, fbSettlementCol, fbProductNameCol, fbRefundCol, fbPengajuanCol
   let hasProductNameColumn = false
   if (rows.length > 0) {
     for (const h of Object.keys(rows[0])) {
@@ -5348,6 +5382,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       if (!fbProductPriceCol && (hl.includes('harga asli produk') || hl.includes('harga produk') || hl.includes('product price'))) fbProductPriceCol = h
       if (!fbSettlementCol && (hl.includes('total penghasilan') || hl.includes('total income') || hl.includes('settlement amount') || hl.includes('dana diterima'))) fbSettlementCol = h
       if (!fbRefundCol && (hl.includes('refund') || hl.includes('pengembalian dana') || hl.includes('retur dana') || hl.includes('refund amount'))) fbRefundCol = h
+      if (!fbPengajuanCol && (hl.includes('no. pengajuan') || hl.includes('no pengajuan') || hl.includes('nomor pengajuan'))) fbPengajuanCol = h
     }
   }
   // Terapkan fallback mapping jika mapping utama tidak tersedia
@@ -5356,6 +5391,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
   if (!mapping.productPrice && fbProductPriceCol) mapping.productPrice = fbProductPriceCol
   if (!mapping.settlementAmount && fbSettlementCol) mapping.settlementAmount = fbSettlementCol
   if (!mapping.refund && fbRefundCol) mapping.refund = fbRefundCol
+  if (!mapping.pengajuan && fbPengajuanCol) mapping.pengajuan = fbPengajuanCol
 
   // ============================================================================
   // Filter kolom yang boleh masuk ke deductionBreakdown pada jalur Shopee
@@ -5473,11 +5509,28 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       }
     }
 
+    // Guard: lewati baris tanpa nomor pesanan valid dan tanpa settlement positif
+    // (kop metadata atas, baris penutup sub-tabel "Tanggal Penyesuaian", baris total, dll.)
+    // agar tidak melempar TypeError / DecimalError di alur parser Shopee.
+    if (!orderId && ss <= 0) continue
+
     // Baca nilai refund dan status untuk deteksi retur
     let refund = 0
     if (mapping.refund && row[mapping.refund] !== undefined) refund = parseNumberUniversal(row[mapping.refund])
     const statusText = String(row[mapping.status] || '').toLowerCase()
     const isReturnStatus = /return|refund|retur|pengembalian/.test(statusText)
+
+    // Deteksi kolom "Jumlah Pengembalian Dana ke Pembeli" untuk return detection penuh
+    let refundBuyerCol = ''
+    for (const h of Object.keys(row)) {
+      const hl = String(h).toLowerCase()
+      if (hl.includes('jumlah pengembalian dana ke pembeli') || hl.includes('pengembalian dana ke pembeli')) {
+        refundBuyerCol = h
+        break
+      }
+    }
+    const pengajuanVal = mapping.pengajuan && row[mapping.pengajuan] !== undefined ? String(row[mapping.pengajuan]).trim() : ''
+    const isPengajuanFilled = pengajuanVal !== ''
 
     // Baca harga satuan produk (gr) dan total revenue baris (rowTotalRevenue)
     let gr = 0
@@ -5495,6 +5548,12 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
         }
       }
     }
+    // Deteksi pengembalian dana penuh: jika "Jumlah Pengembalian Dana ke Pembeli" >= harga produk, treat sebagai retur penuh
+    let refundBuyerAmount = 0
+    if (refundBuyerCol && row[refundBuyerCol] !== undefined) {
+      refundBuyerAmount = Math.abs(parseNumberUniversal(row[refundBuyerCol]))
+    }
+    const isFullRefundBuyer = refundBuyerAmount > 0 && gr > 0 && refundBuyerAmount >= gr
     let rowTotalRevenue = 0
     for (const h of Object.keys(row)) {
       const nh = normalizeHeader(h)
@@ -5506,7 +5565,7 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
     // Pesanan dengan status Completed tapi memiliki refund parsial tetap dianggap Completed
     // agar Omzet Kotor tetap mencerminkan nilai bruto produk sebelum potongan.
     // Nilai refund akan dimasukkan ke deductionBreakdown (Pecahan Potongan) terpisah.
-    if (os === 'returned' || isReturnStatus) {
+    if (os === 'returned' || isReturnStatus || isPengajuanFilled || isFullRefundBuyer) {
       // Harga Produk retur: coba berbagai kolom agar tidak Rp 0
       let returnProductPrice = 0
       if (rowTotalRevenue > 0) returnProductPrice = rowTotalRevenue
@@ -5525,6 +5584,10 @@ function nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, 
       let refundNominal = 0
       if (mapping.refund && row[mapping.refund] !== undefined && parseNumberUniversal(row[mapping.refund]) !== 0) {
         refundNominal = Math.abs(parseNumberUniversal(row[mapping.refund]))
+      }
+      // Fallback: gunakan "Jumlah Pengembalian Dana ke Pembeli" jika mapping.refund tidak tersedia
+      if (refundNominal === 0 && refundBuyerCol && row[refundBuyerCol] !== undefined) {
+        refundNominal = Math.abs(parseNumberUniversal(row[refundBuyerCol]))
       }
 
       // Biaya Hangus Akibat Retur: HANYA dari Total settlement amount yang bernilai minus (absolut)
@@ -7876,16 +7939,24 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
   }
 
   const marketplace = detectMarketplace(headers || [])
-  switch (marketplace) {
-    case 'shopee': return nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
-    case 'tiktok': return nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, adjustmentRows, orderProductMap)
-    case 'tokopedia': return nativeParseTokopedia(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
-    case 'lazada': return nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
-    case 'bukalapak': return nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
-    case 'blibli': return nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
-    case 'zalora': return nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
-    case 'generic':
-    default: return nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+  try {
+    switch (marketplace) {
+      case 'shopee': return nativeParseShopee(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
+      case 'tiktok': return nativeParseTikTok(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, adjustmentRows, orderProductMap)
+      case 'tokopedia': return nativeParseTokopedia(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
+      case 'lazada': return nativeParseLazada(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+      case 'bukalapak': return nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+      case 'blibli': return nativeParseBlibli(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+      case 'zalora': return nativeParseZalora(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+      case 'generic':
+      default: return nativeParseGeneric(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost)
+    }
+  } catch (err) {
+    console.error(`[DISPATCH PARSE ERROR] marketplace=${marketplace} | error=${err.message || String(err)} | rows=${rows.length || 0} | headers=${JSON.stringify(headers || [])}`)
+    return nativeOutput(
+      { totalGross: 0, totalGrossDeduction: 0, settlementAmount: 0, totalHpp: 0, totalPacking: 0, totalAdCost: adCost || 0, totalRefundCosts: 0, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess: 0, totalUnitsReturned: 0, totalOrders: 0, returnedOrders: [], deductionBreakdown: [] },
+      [], [], [], [], [], true
+    )
   }
 }
 
