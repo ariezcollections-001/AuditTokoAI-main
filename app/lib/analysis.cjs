@@ -7447,12 +7447,12 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
   const colSaldo = findCol(headers, ['saldo akhir', 'saldo', 'balance'])
   const colQty = findCol(headers, ['jumlah', 'qty', 'quantity', 'terjual'])
   // Lazada Account Statement single-amount columns
-  const colFeeName = findCol(headers, ['fee name', 'biaya', 'keterangan', 'deskripsi', 'description'])
-  const colAmount = findCol(headers, ['amount', 'nominal'])
-  const colOrderIdLazada = findCol(headers, ['order no', 'order id', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'no order', 'nomor order', 'nomor invoice', 'no invoice', 'invoice'])
+  const colFeeName = findCol(headers, ['fee name', 'fee description', 'keterangan transaksi', 'jenis biaya', 'tipe biaya', 'biaya', 'keterangan', 'deskripsi', 'description'])
+  const colAmount = headers.find(h => { const hl = String(h || '').toLowerCase(); if (hl.includes('vat in amount')) return false; return hl.includes('amount (include tax)') || hl.includes('amount') || hl.includes('total nominal') || hl.includes('nilai transaksi') || hl.includes('total amount') || hl.includes('gross amount') || hl.includes('net amount') || hl.includes('nominal') })
+  const colOrderIdLazada = findCol(headers, ['order no', 'order number', 'order id', 'order reference', 'reference id', 'transaction id', 'order adjustment id', 'order/adjustment id', 'no. pesanan', 'no pesanan', 'nomor pesanan', 'pesanan id', 'id pesanan', 'id order', 'no order', 'nomor order', 'no pemesanan', 'nomor pemesanan', 'nomor invoice', 'no invoice', 'invoice'])
   const colSellerSkuLazada = findCol(headers, ['seller sku', 'sellersku', 'lazada sku', 'lazadasku', 'sku'])
   const colDetailsLazada = findCol(headers, ['details', 'rincian', 'item details', 'itemname'])
-  const isLazadaSingleAmount = !!(colFeeName && colAmount && colOrderIdLazada)
+  const isLazadaSingleAmount = !!((colFeeName || colTipe) && colAmount && colOrderIdLazada)
   const invoiceGroups = new Map()
   for (const row of rows) {
     const invoice = (isLazadaSingleAmount && colOrderIdLazada)
@@ -7504,7 +7504,10 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
     for (const row of groupRows) {
       // === Lazada Account Statement: single-amount + Fee Name format ===
       if (isLazadaSingleAmount) {
-        const feeName = String(row[colFeeName] || '').trim()
+        const feeNameRaw = colFeeName ? String(row[colFeeName] || '').trim() : ''
+        const tipeRaw = colTipe ? String(row[colTipe] || '').trim() : ''
+        // Prioritaskan kolom "Fee Name" di atas "Transaction Type" (v13.9-lazada-feename-priority)
+        const feeName = feeNameRaw || tipeRaw
         const feeNameLower = feeName.toLowerCase()
         const amountVal = D(parseNumberUniversal(row[colAmount] || 0))
         const lazOrderId = colOrderIdLazada ? String(row[colOrderIdLazada] || '').trim() : ''
@@ -7523,9 +7526,9 @@ function processLedgerMode(rows, mapping, hppInputs, targetProfit, packingCost, 
         if (!productName && feeName) productName = feeName
         if (!productSku && row[colInvoice]) productSku = String(row[colInvoice]).trim()
 
-        // 2b: Item Price Credit - Refund (negatif penuh) → keluarkan dari omzet,
+        // 2b: Item Price Credit - Refund / Item Price Reversal / Price Reversal (negatif penuh) → keluarkan dari omzet,
         // jangan masukkan ke deductionBreakdown
-        if (/item price credit - refund/i.test(feeNameLower)) {
+        if (/item price credit - refund|item price reversal|price reversal/i.test(feeNameLower)) {
           hasPengembalianDana = true
           continue
         }
@@ -7919,13 +7922,25 @@ function dispatchParseReport(rows, mapping, headers, hppInputs, targetProfit, pa
   const hasSaldo = [...headerSet].some(h => h.includes('saldo akhir') || h.includes('saldo (rp)') || h.includes('balance') || h.includes('saldo'))
 
   // Lazada Account Statement single-amount format: headers contain
-  // 'fee name' + 'amount' + order id column, but no kredit/debit/saldo.
-  const hasLazadaFeeName = [...headerSet].some(h => h.includes('fee name'))
-  const hasLazadaAmount = [...headerSet].some(h => h.includes('amount'))
+  // 'fee name'/'transaction type' + 'amount (include tax)'/'amount' + order id column,
+  // but no kredit/debit/saldo.
+  const hasLazadaFeeName = [...headerSet].some(h =>
+    h.includes('fee name') || h.includes('fee description') || h.includes('transaction type') ||
+    h.includes('tipe transaksi') || h.includes('jenis transaksi') || h.includes('keterangan transaksi')
+  )
+  const hasLazadaAmount = [...headerSet].some(h =>
+    h.includes('amount (include tax)') || h.includes('amount') || h.includes('total nominal') ||
+    h.includes('nilai transaksi') || h.includes('total amount') || h.includes('gross amount') ||
+    h.includes('net amount') || h.includes('nominal')
+  )
   const hasLazadaOrderId = [...headerSet].some(h =>
-    h.includes('order no') || h.includes('order id') || h.includes('no. pesanan') ||
-    h.includes('no pesanan') || h.includes('nomor pesanan') || h.includes('no order') ||
-    h.includes('nomor order') || h.includes('nomor invoice') || h.includes('no invoice') ||
+    h.includes('order no') || h.includes('order number') || h.includes('order id') ||
+    h.includes('order reference') || h.includes('reference id') || h.includes('transaction id') ||
+    h.includes('order adjustment id') || h.includes('order/adjustment id') ||
+    h.includes('no. pesanan') || h.includes('no pesanan') || h.includes('nomor pesanan') ||
+    h.includes('pesanan id') || h.includes('id pesanan') || h.includes('id order') ||
+    h.includes('no order') || h.includes('nomor order') || h.includes('no pemesanan') ||
+    h.includes('nomor pemesanan') || h.includes('nomor invoice') || h.includes('no invoice') ||
     h.includes('invoice')
   )
   const isLazadaSingleAmount = hasLazadaFeeName && hasLazadaAmount && hasLazadaOrderId

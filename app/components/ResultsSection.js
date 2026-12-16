@@ -170,6 +170,7 @@ const USED_VOUCHERS_KEY = 'audit_used_vouchers'
 /**
  * @typedef {Object} ResultsSectionProps
  * @property {Object} summary
+ * @property {number} [summary.totalOrders]
  * @property {number} [summary.totalAllUnits]
  * @property {number} [summary.totalUnitsSuccess]
  * @property {number} [summary.totalUnitsReturned]
@@ -1010,7 +1011,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v13.7-shopee-multisheet-guard
+              v13.9-lazada-feename-priority
             </span>
           </p>
         </div>

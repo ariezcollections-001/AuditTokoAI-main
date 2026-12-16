@@ -899,13 +899,16 @@ export default function Home() {
                 variants.add(low.replace(/[^a-z0-9]/g, '')) // orderid
                 return variants
               }
-              for (const [rk, rv] of Object.entries(row)) {
-                if (rv === undefined || rv === '') continue
-                const variants = keyVariants(rk)
-                // 1. exact match alias
-                if (lcAliases.some(a => variants.has(a))) return rv
-                // 2. substring match alias
-                if (lcAliases.some(a => [...variants].some(v => v.includes(a) || a.includes(v)))) return rv
+              // Iterasi alias menurut urutan prioritas; alias yang cocok pertama kali akan menang
+              for (const alias of lcAliases) {
+                for (const [rk, rv] of Object.entries(row)) {
+                  if (rv === undefined || rv === '') continue
+                  const variants = keyVariants(rk)
+                  // 1. exact match alias
+                  if (variants.has(alias)) return rv
+                  // 2. substring match alias
+                  if ([...variants].some(v => v.includes(alias) || alias.includes(v))) return rv
+                }
               }
               // Fallback: gunakan mapping dari smartMapHeaders jika alias tidak cocok
               const mapped = mapping && mapping[key]

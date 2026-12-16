@@ -186,14 +186,24 @@ export default function UploadSection({
       return 'SETTLEMENT'
     }
 
-    // === Lazada Account Statement: Fee Name + Amount + Order No. → SETTLEMENT ===
-    const lazadaHasFeeName = allTexts.some(t => t.includes('fee name'))
-    const lazadaHasAmount = allTexts.some(t => t.includes('amount'))
+    // === Lazada Account Statement: Fee Name/Transaction Type + Amount (Include Tax)/Amount + Order No. → SETTLEMENT ===
+    const lazadaHasFeeName = allTexts.some(t =>
+      t.includes('fee name') || t.includes('fee description') || t.includes('transaction type') ||
+      t.includes('tipe transaksi') || t.includes('jenis transaksi') || t.includes('keterangan transaksi') ||
+      t.includes('jenis biaya') || t.includes('tipe biaya')
+    )
+    const lazadaHasAmount = allTexts.some(t =>
+      t.includes('amount (include tax)') || t.includes('amount') || t.includes('total nominal') ||
+      t.includes('nilai transaksi') || t.includes('total amount') || t.includes('gross amount') ||
+      t.includes('net amount') || t.includes('nominal')
+    )
     const lazadaHasOrderId = allTexts.some(t =>
-      t.includes('order no') || t.includes('order id') || t.includes('no. pesanan') ||
-      t.includes('no pesanan') || t.includes('nomor pesanan') || t.includes('no order') ||
-      t.includes('nomor order') || t.includes('nomor invoice') || t.includes('no invoice') ||
-      t.includes('invoice')
+      t.includes('order no') || t.includes('order number') || t.includes('order id') || t.includes('order reference') ||
+      t.includes('reference id') || t.includes('transaction id') || t.includes('order adjustment id') ||
+      t.includes('order/adjustment id') || t.includes('no. pesanan') || t.includes('no pesanan') ||
+      t.includes('nomor pesanan') || t.includes('pesanan id') || t.includes('id pesanan') || t.includes('id order') ||
+      t.includes('no order') || t.includes('nomor order') || t.includes('no pemesanan') || t.includes('nomor pemesanan') ||
+      t.includes('nomor invoice') || t.includes('no invoice') || t.includes('invoice')
     )
     if (lazadaHasFeeName && lazadaHasAmount && lazadaHasOrderId) {
       return 'SETTLEMENT'
