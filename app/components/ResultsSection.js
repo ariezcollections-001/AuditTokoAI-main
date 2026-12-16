@@ -1010,7 +1010,7 @@ const borderGlowStyle = `
           <p className="text-lg text-gray-600 flex items-center justify-center gap-2">
             Rincian Dana & Potongan Marketplace — diAmbil Dari Data Asli File Excel Anda.
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-400/50 bg-slate-100/50 text-slate-600 text-[10px] font-semibold uppercase tracking-tighter whitespace-nowrap">
-              v12.4-lazada-detect-ordernumber
+              v13.3-universal-no-unidentified
             </span>
           </p>
         </div>
@@ -1068,7 +1068,7 @@ const borderGlowStyle = `
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-tighter">Total Pesanan Selesai</h4>
             </div>
-            <p className="text-2xl font-bold text-emerald-700">{summary?.totalUnitsSuccess || 0}</p>
+            <p className="text-2xl font-bold text-emerald-700">{summary?.totalOrders || 0}</p>
             <p className="text-[10px] text-slate-500 mt-0.5">Pesanan dengan status sukses</p>
           </div>
           <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">

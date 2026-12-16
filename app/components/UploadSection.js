@@ -235,7 +235,7 @@ export default function UploadSection({
       'ongkir diteruskan ke kurir', 'diskon produk penjual', 'voucher penjual',
       'biaya ongkir pengembalian barang', 'kredit (rp)', 'debit (rp)',
       'saldo (rp)', 'saldo akhir', 'tipe transaksi', 'jenis transaksi',
-      'nominal (rp)'
+      'nominal (rp)', 'nominal (idr)'
     ]
     const hasTokopediaSettlementColumns = allTexts.some(t =>
       tokopediaSettlementColumnKeywords.some(kw => t.includes(kw))

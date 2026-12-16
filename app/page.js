@@ -1408,7 +1408,7 @@ export default function Home() {
         // === Apply Auto-Merge & Grouping (skip untuk Lazada) ===
         // Lazada parser sudah menghasilkan totalGross, totalSettlement,
         // dan deductionBreakdown yang 100% akurat — jangan timpa.
-        if (effectiveMarketplace !== 'lazada') {
+        if (effectiveMarketplace !== 'lazada' && !result._tokopediaHybrid) {
         try {
           const orderMap = buildOrderProductMap(allUploadedFiles || [], effectiveMarketplace || 'shopee');
           // Rekonstruksi deductionBreakdownMap dari summary agar dapat diperbarui
@@ -1451,7 +1451,7 @@ export default function Home() {
         // untuk laporan mutasi vertikal Lazada (atau ketika deductionBreakdown sudah cocok 100%)
         // agar kartu Total Potongan Marketplace & Saldo Terverifikasi tidak menerima angka
         // membesar dari penjumlahan selisih produk dan tanpa "Lainnya / Tidak Teridentifikasi".
-        if (result.summary) {
+        if (result.summary && !result._tokopediaHybrid) {
           const totalGross = new Decimal(result.summary.totalGross || 0)
           const settlementAmount = new Decimal(result.summary.settlementAmount || 0)
           const totalDeductions = totalGross.minus(settlementAmount).toNumber()

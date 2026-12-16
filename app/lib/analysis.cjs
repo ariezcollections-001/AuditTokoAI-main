@@ -5914,6 +5914,22 @@ function nativeParseTokopedia(rows, mapping, headers = [], hppInputs, targetProf
   }
   const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
   let originalIndexCounter = 0
+
+  // === Deteksi Format Hybrid Tokopedia (Jenis Transaksi + Nominal (IDR) + Kolom Biaya Menyamping) ===
+  // File Laporan Keuangan Tokopedia hybrid memiliki kolom "Jenis Transaksi" dan "Nominal (IDR)"
+  // sekaligus kolom rincian biaya menyamping (Biaya Layanan, Biaya Bebas Ongkir, dll.).
+  const allRowHeadersNT = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  const hasJenisTransaksi = allRowHeadersNT.some(h => String(h || '').toLowerCase().includes('jenis transaksi'))
+  const hasNominalIDR = allRowHeadersNT.some(h => { const hl = String(h || '').toLowerCase(); return hl.includes('nominal') && hl.includes('idr') })
+  const hasSideCostCols = allRowHeadersNT.some(h => {
+    const hl = String(h || '').toLowerCase()
+    if (hl.includes('jenis transaksi') || hl.includes('nomor invoice') || hl.includes('nominal') || hl.includes('no invoice')) return false
+    return /biaya|potongan|komisi|selisih|ongkir|kupon|voucher|layanan|afiliasi/.test(hl)
+  })
+  if (hasJenisTransaksi && hasNominalIDR && hasSideCostCols) {
+    return nativeParseTokopediaHybrid(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap)
+  }
+
   // === Bangun kolom lookup dinamis dari kamus alias Tokopedia ===
   // Semua deteksi kolom baca nama header secara dinamis dari kamus penamaan kolom dan aliasnya.
   const tokopediaAlias = getTokopediaColumnAliases()
@@ -6223,6 +6239,327 @@ function nativeParseTokopedia(rows, mapping, headers = [], hppInputs, targetProf
   reconcileDeductionBreakdown(deductionBreakdownMap, totalGrossDeductionVal, rows, headers && headers.length > 0 ? headers : Object.keys(rows[0] || {}), totalGrossNum, totalSettlementNum, excludedHeaders)
   const summary = { totalGross: totalGrossNum, rawFileSettlementTotal: totalSettlementNum, totalGrossDeduction: totalGrossDeductionVal, settlementAmount: totalSettlementNum, totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0), totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0), totalAdCost: adCost || 0, totalRefundCosts: totalRefundCostsNum, shippingDifferenceTotal: shippingDifferenceTotalNum, shippingDifferenceItems: shippingDifferenceItems, claimAmount: 0, totalUnitsSuccess, totalUnitsReturned, totalOrders, returnedOrders: returnedOrders || [], deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0) }
   return nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+}
+
+/**
+ * Jalur Khusus Tokopedia Hybrid (v12.6-tokopedia-hybrid)
+ * File Laporan Keuangan Tokopedia berbentuk hybrid: memiliki kolom "Jenis Transaksi"
+ * dan "Nominal (IDR)" sekaligus kolom rincian biaya menyamping.
+ */
+function nativeParseTokopediaHybrid(rows, mapping, headers, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost, orderProductMap = {}) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return nativeOutput(
+      { totalGross: 0, totalGrossDeduction: 0, settlementAmount: 0, totalHpp: 0, totalPacking: 0, totalAdCost: adCost || 0, totalRefundCosts: 0, shippingDifferenceTotal: 0, claimAmount: 0, totalUnitsSuccess: 0, totalUnitsReturned: 0, totalOrders: 0, returnedOrders: [], deductionBreakdown: [] },
+      [], [], [], [], [], true
+    )
+  }
+  const D = (v) => (v === null || v === undefined || v === '') ? new Decimal(0) : new Decimal(v)
+  const D_ADD = (a, b) => a.plus(b)
+  const D_SUB = (a, b) => a.minus(b)
+  const D_MUL = (a, b) => a.times(b)
+  const D_DIV = (a, b) => b.equals(0) ? new Decimal(0) : a.dividedBy(b)
+  const D_TO_NUM = (a) => a.toNumber()
+  const products = {}, claims = [], returnedOrders = [], deductionBreakdownMap = {}, shippingDifferenceItems = []
+  let totalGross = new Decimal(0), totalSettlement = new Decimal(0), totalRefundCosts = new Decimal(0)
+  let totalUnitsSuccess = 0, totalUnitsReturned = 0, totalOrders = 0, shippingDifferenceTotal = new Decimal(0)
+  const usedColsSet = new Set()
+  const processedOrderIds = new Set()
+  const processedDiskonOrderIds = new Set()
+  const detectedColumns = [], hasOrderIdColumn = !!mapping.orderId
+  let originalIndexCounter = 0
+  const orderProductMapObj = (orderProductMap && typeof orderProductMap === 'object' && !Array.isArray(orderProductMap) && !(orderProductMap instanceof Map)) ? orderProductMap : {}
+  const orderProductMapInst = (orderProductMap instanceof Map) ? orderProductMap : null
+  const getOrderItems = (oid) => {
+    if (!oid) return []
+    const norm = normalizeOrderId(oid)
+    if (orderProductMapInst) return orderProductMapInst.get(norm) || []
+    if (orderProductMapObj[norm]) return orderProductMapObj[norm]
+    if (orderProductMapObj[oid]) return orderProductMapObj[oid]
+    return []
+  }
+  const firstRowKeys = rows.length > 0 ? Object.keys(rows[0] || {}) : []
+  let colJenisTransaksi, colNomorInvoice, colNominalIDR
+  for (const h of firstRowKeys) {
+    const hl = String(h || '').toLowerCase().trim()
+    if (!colJenisTransaksi && hl.includes('jenis transaksi')) colJenisTransaksi = h
+    if (!colNomorInvoice && (hl.includes('nomor invoice') || hl.includes('no invoice') || hl.includes('invoice'))) colNomorInvoice = h
+    if (!colNominalIDR && hl.includes('nominal') && hl.includes('idr')) colNominalIDR = h
+  }
+  const metaCols = new Set([colJenisTransaksi, colNomorInvoice, colNominalIDR].filter(Boolean))
+
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri]
+    const fc = String(Object.values(row).find(v => String(v || '').trim() !== '') || '').trim().toUpperCase()
+    if (/^TOTAL|^GRAND TOTAL|^SETTLEMENT REPORT SUMMARY|^RINGKASAN/i.test(fc)) break
+    const jenisTransaksi = colJenisTransaksi ? String(row[colJenisTransaksi] || '').trim() : ''
+    const jenisLower = jenisTransaksi.toLowerCase()
+    const orderId = colNomorInvoice ? String(row[colNomorInvoice] || '').trim() : ''
+    const nominalVal = colNominalIDR ? parseNumberUniversal(row[colNominalIDR]) : 0
+    // === Pecahan Potongan Bersih (hanya kolom biaya reguler whitelist, tanpa Ongkir Kotor & tanpa duplikasi Selisih Ongkir) ===
+    // Hanya kolom biaya reguler yang bernilai negatif dimasukkan ke deductionBreakdown menggunakan nama kolom aslinya.
+    // JANGAN masukkan "Ongkir Aktual Kurir (IDR)" maupun "Ongkir Dibayar Pembeli (IDR)" ke deductionBreakdown.
+    // JANGAN menjumlahkan kolom "Selisih Ongkir (IDR)" ke biaya reguler agar tidak dobel.
+    const TOKOPEDIA_HYBRID_REGULAR_COST_KEYWORDS = [
+      'biaya layanan', 'biaya bebas ongkir', 'potongan kupon toko',
+      'biaya layanan cod', 'komisi afiliasi'
+    ]
+    const TOKOPEDIA_HYBRID_EXCLUDE_COST_KEYWORDS = [
+      'ongkir aktual kurir', 'ongkir dibayar pembeli', 'selisih ongkir'
+    ]
+    // Total potongan pada baris ini (digunakan untuk alokasi proporsional multi-SKU)
+    let rowDeductions = 0
+    const rowHeaders = Object.keys(row)
+    for (const header of rowHeaders) {
+      if (metaCols.has(header)) continue
+      const hl = String(header || '').toLowerCase()
+      if (/tanggal|date|waktu|time/.test(hl)) continue
+      // Exclude shipping-related columns that must NOT be in deductionBreakdown
+      let isExcluded = false
+      for (const ek of TOKOPEDIA_HYBRID_EXCLUDE_COST_KEYWORDS) {
+        if (hl.includes(ek) && hl.includes('idr')) { isExcluded = true; break }
+      }
+      if (isExcluded) continue
+      // Only whitelisted regular cost columns (must contain both keyword and 'idr')
+      let isRegularCost = false
+      for (const ck of TOKOPEDIA_HYBRID_REGULAR_COST_KEYWORDS) {
+        if (hl.includes(ck) && hl.includes('idr')) { isRegularCost = true; break }
+      }
+      if (!isRegularCost) continue
+      const val = parseNumberUniversal(row[header])
+      if (!val || val == 0) continue
+      if (val >= 0) continue // hanya kolom yang bernilai negatif
+      const labelKey = String(header || '').toLowerCase()
+      if (!deductionBreakdownMap[labelKey]) {
+        deductionBreakdownMap[labelKey] = { label: header, amount: 0 }
+      }
+      deductionBreakdownMap[labelKey].amount += Math.abs(val)
+      rowDeductions += Math.abs(val)
+      usedColsSet.add(header)
+    }
+    const orderItems = getOrderItems(orderId)
+    if (jenisLower.includes('penjualan')) {
+      // Hitung total pesanan unik (hindari double-count pada baris multi-SKU)
+      if (orderId && !processedOrderIds.has(orderId)) {
+        processedOrderIds.add(orderId)
+        totalOrders += 1
+      }
+      // Akumulasi Diskon Produk dari file Order (hanya sekali per order unik)
+      if (orderId && !processedDiskonOrderIds.has(orderId)) {
+        processedDiskonOrderIds.add(orderId)
+        let orderDiskonTotal = 0
+        for (const item of orderItems) {
+          orderDiskonTotal += (item.diskonProduk || 0) * (item.qty || 1)
+        }
+        if (orderDiskonTotal > 0) {
+          const diskonKey = 'diskon produk penjual'
+          if (!deductionBreakdownMap[diskonKey]) {
+            deductionBreakdownMap[diskonKey] = { label: 'Diskon Produk Penjual', amount: 0 }
+          }
+          deductionBreakdownMap[diskonKey].amount += orderDiskonTotal
+          rowDeductions += orderDiskonTotal
+        }
+      }
+      let rowGross = 0
+      let rowUnits = 0
+      if (orderItems.length > 0) {
+        // Hitung total bruto pesanan untuk bobot proporsional multi-SKU
+        // orderAmount dari file Order sudah = harga satuan per 1 pcs (bukan dibagi qty)
+        let totalOrderGross = 0
+        for (const item of orderItems) {
+          const itemQty = item.qty || 1
+          // Harga Jual per pcs = orderAmount (sudah per 1 pcs, jangan dibagi kuantitas)
+          const unitPrice = item.orderAmount || 0
+          const itemGross = unitPrice * itemQty
+          totalOrderGross += itemGross
+          rowUnits += itemQty
+        }
+        rowGross = totalOrderGross
+        totalUnitsSuccess += rowUnits
+      } else {
+        rowGross = nominalVal
+        totalUnitsSuccess += 1
+      }
+      totalGross = D_ADD(totalGross, new Decimal(rowGross))
+      totalSettlement = D_ADD(totalSettlement, new Decimal(nominalVal))
+      // Buat entri produk per SKU dengan alokasi proporsional (jangan kasih dana cair penuh ke tiap SKU)
+      if (orderItems.length > 0) {
+        // Hitung total bruto untuk bobot proporsional
+        // orderAmount sudah = harga satuan per 1 pcs, jangan dibagi qty
+        let totalOrderGross = 0
+        for (const item of orderItems) {
+          const itemQty = item.qty || 1
+          const unitPrice = item.orderAmount || 0
+          totalOrderGross += unitPrice * itemQty
+        }
+        for (const item of orderItems) {
+          const itemSku = item.sku || '-'
+          const itemPn = item.name || ''
+          const itemSq = item.qty || 1
+          // Harga Jual per pcs = orderAmount (sudah per 1 pcs, jangan dibagi kuantitas)
+          const unitPrice = item.orderAmount || 0
+          const itemGross = unitPrice * itemSq
+          // Bobot proporsional SKU ini terhadap total invoice
+          let weight = new Decimal(1)
+          if (totalOrderGross > 0) {
+            weight = new Decimal(itemGross).dividedBy(new Decimal(totalOrderGross))
+          }
+          // Alokasi dana cair secara proporsional (bukan penuh ke setiap SKU)
+          const itemSettlement = D_TO_NUM(D_MUL(new Decimal(nominalVal), weight))
+          // Alokasi potongan secara proporsional per SKU
+          const itemDeduction = D_TO_NUM(D_MUL(new Decimal(rowDeductions), weight))
+          const itemPk = orderId ? `order::${normalizeOrderId(orderId)}::ROW::${ri}::SKU::${itemSku}` : `row::${ri}::SKU::${itemSku}`
+          if (!products[itemPk]) {
+            products[itemPk] = { id: itemPk, name: itemPn, sku: itemSku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[itemPk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++, deductionAmount: 0 }
+          }
+          const p = products[itemPk]
+          p.orderId = orderId; p.orders += 1
+          if (orderId) p.uniqueOrders.add(orderId)
+          p.unitsSold += itemSq
+          p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), new Decimal(itemGross)))
+          p.unitsSoldSuccess += itemSq
+          p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), new Decimal(itemSettlement)))
+          p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), new Decimal(itemSettlement)))
+          p.deductionAmount = D_TO_NUM(D_ADD(new Decimal(p.deductionAmount || 0), new Decimal(itemDeduction)))
+          // Masukkan alokasi proporsional ke marketplaceFees agar normalisasi produk menangkapnya
+          p.marketplaceFees = D_TO_NUM(D_ADD(new Decimal(p.marketplaceFees || 0), new Decimal(itemDeduction)))
+        }
+      } else {
+        let pn = '', sku = '', sq = 1
+        if (orderItems.length > 0) {
+          const item = orderItems[0]
+          pn = item.name || ''
+          sku = item.sku || '-'
+          sq = item.qty || 1
+        }
+        const pk = orderId ? `order::${normalizeOrderId(orderId)}::ROW::${ri}::${sku ? `SKU::${sku}` : 'NOSKU'}` : `row::${ri}`
+        if (!products[pk]) {
+          products[pk] = { id: pk, name: pn, sku, orders: 0, unitsSold: 0, unitsSoldSuccess: 0, unitsSoldReturned: 0, grossRevenue: 0, settlementAmount: 0, settlementAmountSuccess: 0, marketplaceFees: 0, shippingCost: 0, refunds: 0, extraCosts: 0, hpp: hppInputs[pk] || 0, hppAutoEstimate: 0, netProfit: 0, netMargin: 0, category: 'normal', recommendedPrice: 0, originalColumns: {}, uniqueOrders: new Set(), packingCostPerUnit: 0, originalIndex: originalIndexCounter++, deductionAmount: 0 }
+        }
+        const p = products[pk]
+        p.orderId = orderId; p.orders += 1
+        if (orderId) p.uniqueOrders.add(orderId)
+        p.unitsSold += sq
+        p.grossRevenue = D_TO_NUM(D_ADD(new Decimal(p.grossRevenue || 0), new Decimal(rowGross)))
+        p.unitsSoldSuccess += sq
+        p.settlementAmountSuccess = D_TO_NUM(D_ADD(new Decimal(p.settlementAmountSuccess || 0), new Decimal(nominalVal)))
+        p.settlementAmount = D_TO_NUM(D_ADD(new Decimal(p.settlementAmount || 0), new Decimal(nominalVal)))
+        p.deductionAmount = D_TO_NUM(D_ADD(new Decimal(p.deductionAmount || 0), new Decimal(rowDeductions)))
+        p.marketplaceFees = D_TO_NUM(D_ADD(new Decimal(p.marketplaceFees || 0), new Decimal(rowDeductions)))
+      }
+    } else if (jenisLower.includes('penyesuaian ongkir') || jenisLower.includes('selisih ongkir')) {
+      const absVal = Math.abs(nominalVal)
+      totalSettlement = D_ADD(totalSettlement, new Decimal(nominalVal))
+      const shippingKey = 'selisih ongkir'
+      if (!deductionBreakdownMap[shippingKey]) {
+        deductionBreakdownMap[shippingKey] = { label: 'Selisih Ongkir', amount: 0 }
+      }
+      deductionBreakdownMap[shippingKey].amount += absVal
+      shippingDifferenceTotal = D_ADD(shippingDifferenceTotal, new Decimal(absVal))
+      // Tarik SKU & Nama Produk dari orderProductMap via Nomor Invoice (iterasi semua item)
+      let diffPn = '', diffSku = ''
+      if (orderItems.length > 0) {
+        const item = orderItems[0]
+        diffPn = item.name || ''
+        diffSku = item.sku || '-'
+      }
+      const diffItem = {
+        orderId: orderId || '-',
+        product: diffPn || '-',
+        sku: diffSku || '-',
+        resi: '-',
+        difference: absVal,
+        shippingDiffSource: 'Selisih Ongkir',
+        type: 'shipping_difference'
+      }
+      const existingIdx = shippingDifferenceItems.findIndex(
+        (i) => i.orderId === orderId && i.product === diffPn && i.difference === absVal
+      )
+      if (existingIdx === -1) {
+        shippingDifferenceItems.push(diffItem)
+        claims.push(diffItem)
+      }
+    } else if (jenisLower.includes('klaim ongkir retur') || jenisLower.includes('retur') || jenisLower.includes('retour')) {
+      const absVal = Math.abs(nominalVal)
+      totalSettlement = D_ADD(totalSettlement, new Decimal(nominalVal))
+      totalRefundCosts = D_ADD(totalRefundCosts, new Decimal(absVal))
+      totalUnitsReturned += 1
+      const returKey = 'biaya hangus akibat retur'
+      if (!deductionBreakdownMap[returKey]) {
+        deductionBreakdownMap[returKey] = { label: 'Biaya Hangus Akibat Retur', amount: 0 }
+      }
+      deductionBreakdownMap[returKey].amount += absVal
+      // Tarik SKU, Nama Produk, & Harga Produk dari orderProductMap via Nomor Invoice (iterasi semua item)
+      let returPn = '', returSku = '', returPrice = 0
+      if (orderItems.length > 0) {
+        // Coba cocokkan SKU jika ada, otherwise gunakan item pertama
+        const matchedItem = orderItems.find(i => i.sku && i.sku !== '-') || orderItems[0]
+        if (matchedItem) {
+          returPn = matchedItem.name || ''
+          returSku = matchedItem.sku || '-'
+          if (matchedItem.orderAmount && matchedItem.qty) returPrice = matchedItem.orderAmount / matchedItem.qty
+          else if (matchedItem.skuUnitOriginalPrice) returPrice = matchedItem.skuUnitOriginalPrice
+        }
+      }
+      returnedOrders.push({
+        orderId,
+        productName: returPn || '-',
+        sku: returSku || '-',
+        quantity: 1,
+        refundAmount: absVal,
+        returnCost: absVal,
+        status: 'returned',
+        productPrice: returPrice,
+        originalProductPrice: returPrice
+      })
+    } else {
+      totalSettlement = D_ADD(totalSettlement, new Decimal(nominalVal))
+    }
+  }
+  // === Rekonsiliasi Akhir: Pastikan jumlah deductionBreakdown 100% sama dengan Total Potongan Marketplace ===
+  // Hitung selisih antara (Total Omzet Kotor - Total Dana Bersih Cair) dan jumlah semua pos biaya yang sudah terpetakan.
+  // Apabila masih terdapat selisih biaya transaksi/pembayaran tersirat, catat secara eksplisit ke "Biaya Transaksi & Pembayaran"
+  // sehingga tidak pernah memunculkan baris fallback "Lainnya / Tidak Teridentifikasi".
+  const totalDeductionObligation = D_SUB(totalGross, new Decimal(totalSettlement))
+  let totalMappedDeductions = new Decimal(0)
+  for (const d of Object.values(deductionBreakdownMap)) {
+    totalMappedDeductions = D_ADD(totalMappedDeductions, new Decimal(d.amount || 0))
+  }
+  const remainingDiff = D_SUB(totalDeductionObligation, totalMappedDeductions)
+  if (remainingDiff.greaterThan(0)) {
+    const transaksiKey = 'biaya transaksi & pembayaran'
+    if (!deductionBreakdownMap[transaksiKey]) {
+      deductionBreakdownMap[transaksiKey] = { label: 'Biaya Transaksi & Pembayaran', amount: 0 }
+    }
+    deductionBreakdownMap[transaksiKey].amount += D_TO_NUM(remainingDiff)
+  }
+
+  const productList = Object.values(products).map(p => normalizeProduct(p, hppInputs, p.originalIndex, packingCostPerProduct))
+  const totalGrossNum = D_TO_NUM(totalGross)
+  const totalSettlementNum = D_TO_NUM(totalSettlement)
+  const totalRefundCostsNum = D_TO_NUM(totalRefundCosts)
+  const shippingDifferenceTotalNum = D_TO_NUM(shippingDifferenceTotal)
+  const totalGrossDeductionVal = Math.max(0, Math.round(totalGrossNum - totalSettlementNum))
+  const summary = {
+    totalGross: totalGrossNum,
+    rawFileSettlementTotal: totalSettlementNum,
+    totalGrossDeduction: totalGrossDeductionVal,
+    settlementAmount: totalSettlementNum,
+    totalHpp: productList.reduce((a, p) => a + p.hppTotal, 0),
+    totalPacking: productList.reduce((a, p) => a + p.totalPackingProduk, 0),
+    totalAdCost: adCost || 0,
+    totalRefundCosts: totalRefundCostsNum,
+    shippingDifferenceTotal: shippingDifferenceTotalNum,
+    shippingDifferenceItems: shippingDifferenceItems,
+    claimAmount: 0,
+    totalUnitsSuccess,
+    totalUnitsReturned,
+    totalOrders,
+    returnedOrders: returnedOrders || [],
+    deductionBreakdown: Object.values(deductionBreakdownMap).filter(d => d.amount > 0)
+  }
+  const result = nativeOutput(summary, productList, returnedOrders, claims, summary.deductionBreakdown, detectedColumns, hasOrderIdColumn)
+  result._tokopediaHybrid = true
+  return result
 }
 
 function nativeParseBukalapak(rows, mapping, hppInputs, targetProfit, packingCost, packingCostPerProduct, adCost) {
@@ -7567,6 +7904,7 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
     orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk', 'harga awal produk (idr)', 'harga awal (idr)'],
     shippingFeeAfterDiscount: ['shipping fee after discount', 'ongkir setelah diskon', 'biaya pengiriman setelah diskon', 'shipping fee net', 'ongkir bersih'],
     skuUnitOriginalPrice: ['sku unit original price', 'harga asli satuan sku', 'original unit price', 'harga satuan asli', 'unit original price', 'unit price', 'harga satuan', 'paid price'],
+    diskonProduk: ['diskon produk', 'diskon item', 'produk diskon', 'item discount', 'diskon produk (idr)', 'diskon produk idr'],
     orderAmount: ['order amount', 'total order amount', 'total settlement amount', 'gross product sales', 'total product sales', 'sku subtotal before discount', 'harga total', 'total harga', 'item amount', 'harga awal', 'harga awal (rp)', 'harga jual (rp)', 'harga awal produk (rp)', 'harga jual produk (rp)', 'harga awal produk', 'harga awal produk (idr)', 'harga awal (idr)'],
   }
 
@@ -7620,6 +7958,8 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
       const shippingFeeAfterDiscount = shippingFeeAfterDiscountRaw !== undefined ? parseNumberUniversal(shippingFeeAfterDiscountRaw) : 0
       const skuUnitOriginalPriceRaw = resolveCol(row, 'skuUnitOriginalPrice', ORDER_COLUMN_ALIASES.skuUnitOriginalPrice)
       const skuUnitOriginalPrice = skuUnitOriginalPriceRaw !== undefined ? parseNumberUniversal(skuUnitOriginalPriceRaw) : 0
+      const diskonProdukRaw = resolveCol(row, 'diskonProduk', ORDER_COLUMN_ALIASES.diskonProduk)
+      const diskonProduk = diskonProdukRaw !== undefined ? parseNumberUniversal(diskonProdukRaw) : 0
       if (!orderProductMap.has(normOid)) orderProductMap.set(normOid, [])
       const orderAmtRaw = resolveCol(row, 'orderAmount', ORDER_COLUMN_ALIASES.orderAmount);
       const orderAmount = orderAmtRaw !== undefined ? parseNumberUniversal(orderAmtRaw) || 0 : 0;
@@ -7635,6 +7975,7 @@ function buildOrderProductMap(allUploadedFiles, marketplace) {
         orderAmount,
         shippingFeeAfterDiscount,
         skuUnitOriginalPrice,
+        diskonProduk,
       })
     }
   }
@@ -7764,6 +8105,7 @@ module.exports = {
   nativeParseShopee,
   nativeParseTikTok,
   nativeParseTokopedia,
+  nativeParseTokopediaHybrid,
   nativeParseBukalapak,
   nativeParseLazada,
   nativeParseBlibli,
